@@ -1,0 +1,447 @@
+"use strict";
+/* Todo el texto de documentos entra como texto (nunca como HTML). */
+const $ = (s, r = document) => r.querySelector(s);
+const E = { vista: "anonimizar", ini: null, ajustes: null, bovedas: [], sel: null, marcados: new Set(), cerradas: new Set(), destino: "", trabajo: null, doc: null, hechos: null, explorar: null, visor: null, turno: 0 };
+const ICO = {
+  escudo: "M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6zM9 12l2 2 4-4",
+  doc: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h4", candado: "M6 11h12v9H6zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11", volver: "M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4",
+  ajustes: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4", ojo: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
+  carpeta: "M3 6h6l2 2h10v11H3z", subir: "M12 15V4M8 8l4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3", arriba: "M6 15l6-6 6 6", abajo: "M6 9l6 6 6-6", dcha: "M9 6l6 6-6 6"
+};
+
+function h(tag, props, ...hijos) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "class") e.className = v;
+    else if (["checked", "value", "disabled", "hidden", "indeterminate"].includes(k)) e[k] = v;
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  e.append(...hijos.flat(9).filter((x) => x != null && x !== false));
+  return e;
+}
+function ico(n, t = 20) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("width", t); s.setAttribute("height", t); s.setAttribute("aria-hidden", "true");
+  p.setAttribute("d", ICO[n]); s.append(p); return s;
+}
+const btn = (txt, fn, cls = "", p = {}) => h("button", { type: "button", class: "btn " + cls, onclick: fn, ...p }, txt);
+const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+
+async function api(nombre, args) {
+  const r = window.pywebview ? await window.pywebview.api.llamar(nombre, args || {}) : await window.puentePruebas(nombre, args || {});
+  if (r.error) throw new Error(r.error);
+  return r.ok;
+}
+function avisar(t) { const a = $("#aviso"); a.replaceChildren(h("div", {}, t)); clearTimeout(avisar.t); avisar.t = setTimeout(() => a.replaceChildren(), 5000); }
+function alerta(e) { $("#alerta").replaceChildren(h("div", { class: "nota err" }, h("span", {}, e.message || String(e)), btn("Cerrar", () => $("#alerta").replaceChildren()))); }
+const con = (f) => async (...a) => { try { $("#alerta").replaceChildren(); return await f(...a); } catch (e) { alerta(e); } };
+async function copiar(t) {
+  try { await navigator.clipboard.writeText(t); } catch {
+    const x = h("textarea", { class: "oculto" }); x.value = t; document.body.append(x); x.select();
+    const ok = document.execCommand("copy"); x.remove(); if (!ok) return alerta(new Error("No se ha podido copiar."));
+  }
+  avisar("Copiado");
+}
+
+/* ---------- diálogos ---------- */
+function dialogo(titulo, cuerpo, { aceptar = "Aceptar", cancelar = "Cancelar", peligro = false, hacer = async () => true } = {}) {
+  return new Promise((fin) => {
+    const err = h("p", { class: "nota err", role: "alert", hidden: true });
+    let valor;
+    const ok = aceptar && h("button", { class: "btn " + (peligro ? "pel" : "pri") }, aceptar);
+    const f = h("form", { onsubmit: async (ev) => {
+      ev.preventDefault(); if (!ok || ok.disabled) return; ok.disabled = true; err.hidden = true;
+      try { valor = await hacer(new FormData(f), d); d.returnValue = "si"; d.close("si"); } catch (e) { err.textContent = e.message; err.hidden = false; ok.disabled = false; }
+    } }, h("h2", { id: "dt" }, titulo), cuerpo, err, h("div", { class: "acc" }, cancelar && btn(cancelar, () => d.close("no")), ok));
+    const d = h("dialog", { "aria-labelledby": "dt" }, f);
+    d.addEventListener("close", () => { d.remove(); fin(d.returnValue === "si" ? (valor ?? true) : null); });
+    document.body.append(d); d.showModal();
+  });
+}
+const campo = (id, txt, p = {}, ayuda) => h("div", { class: "col", style: "gap:6px" }, h("label", { for: id, style: "font-weight:600" }, txt), h("input", { id, name: id, class: "fld", autocomplete: "off", spellcheck: "false", ...p }), ayuda && h("p", { class: "mu pq" }, ayuda));
+const claveNueva = () => [campo("clave", "Contraseña", { type: "password", required: true, minlength: 8 }, "Al menos 8 caracteres. Mejor una frase larga."), campo("clave2", "Repite la contraseña", { type: "password", required: true })];
+function leerClave(fd) { if (fd.get("clave") !== fd.get("clave2")) throw new Error("Las contraseñas no coinciden."); return fd.get("clave"); }
+const mostrarRecuperacion = (rec, nombre) => dialogo("Guarda tu clave de recuperación", [
+  h("p", {}, `Es la única forma de entrar en «${nombre}» si olvidas la contraseña. No se volverá a mostrar.`), h("p", { class: "codigo" }, rec),
+  h("p", { class: "mu pq" }, "No la guardes en la misma carpeta ni la pegues en una IA."),
+  h("div", { class: "fila" }, btn("Copiar", () => copiar(rec)), btn("Imprimir", () => window.print())),
+  h("label", { class: "op" }, h("input", { type: "checkbox", required: true }), "La he guardado en un lugar seguro")], { aceptar: "Continuar", cancelar: null });
+async function pedirClave(b, tarea = false) {
+  return dialogo(`Abrir «${b.nombre}»`, campo("clave", "Contraseña", { type: "password", required: true }), { aceptar: "Abrir", hacer: async (fd) => { await api("boveda_abrir", { id: b.id, clave: fd.get("clave"), tarea }); await refrescar(); return true; } });
+}
+
+/* ---------- navegación ---------- */
+const MENU = [["anonimizar", "Anonimizar", "doc"], ["visor", "Ver documentos", "ojo"], ["carpetas", "Carpetas seguras", "candado"], ["recuperar", "Recuperar datos", "volver"], ["ia", "Proteger de la IA", "escudo"], ["ajustes", "Ajustes", "ajustes"]];
+function lateral() {
+  const act = { revision: "anonimizar", hecho: "anonimizar", explorar: "carpetas" }[E.vista] || E.vista, ab = E.bovedas.filter((b) => b.abierta);
+  $("#lateral").replaceChildren(h("p", { class: "marca" }, "Anonimizador"),
+    ...MENU.map(([id, n, i]) => h("button", { type: "button", class: "nav", "aria-current": act === id ? "page" : null, onclick: () => ir(id === "anonimizar" && E.trabajo ? (E.hechos ? "hecho" : "revision") : id) }, ico(i), n)),
+    h("section", { class: "card", "aria-label": "Carpetas seguras abiertas", style: "margin-top:18px;padding:14px;display:flex;flex-direction:column;gap:10px" },
+      h("p", { style: "font-weight:600", role: "status" }, ab.length ? plural(ab.length, "carpeta segura abierta", "carpetas seguras abiertas") : "Carpetas seguras cerradas"),
+      ab.map((b) => h("div", { class: "col", style: "gap:6px" }, h("p", { class: "rompe pq" }, b.nombre), btn("Cerrar ahora", con(() => cerrarBoveda(b)), "pri", { "aria-label": "Cerrar ahora " + b.nombre }))),
+      ab.length > 1 && btn("Cerrar todas", con(async () => { await api("boveda_cerrar_todas"); await refrescar(true); }))),
+    h("div", { class: "pie" }, h("p", { class: "mu pq", style: "padding:0 12px" }, "Todo se procesa en este equipo. Tus documentos no se envían a ningún sitio."), btn("Salir y cerrar todo", con(() => api("salir")))));
+}
+const PINTA = {};
+async function ir(v, foco = true) {
+  E.vista = v; const t = ++E.turno; lateral();
+  const nodos = await PINTA[v](); if (t !== E.turno) return;
+  $("#principal").replaceChildren(...[nodos].flat(9).filter(Boolean));
+  if (foco) { const t1 = $("#principal h1"); if (t1) { t1.tabIndex = -1; t1.focus(); } scrollTo(0, 0); }
+  if (PINTA[v].luego) await con(PINTA[v].luego)();
+}
+async function refrescar(repintar) {
+  const n = (await api("estado")).bovedas, cambia = JSON.stringify(n) !== JSON.stringify(E.bovedas); E.bovedas = n;
+  if (!cambia) return;
+  lateral();
+  if (E.explorar && !n.find((b) => b.id === E.explorar.id)?.abierta) { E.explorar = null; if (E.vista === "explorar") return ir("carpetas"); }
+  if (E.visor?.fuente.tipo === "boveda" && !n.find((b) => b.id === E.visor.fuente.id)?.abierta) { E.visor = null; if (E.vista === "visor") return ir("visor"); }
+  if (repintar !== false && ["carpetas", "ia"].includes(E.vista) && !$("dialog")) ir(E.vista, false);
+}
+async function cerrarBoveda(b) { await api("boveda_cerrar", { id: b.id }); await refrescar(true); avisar(`«${b.nombre}» está cerrada`); }
+const cab = (t, sub, ...acc) => h("div", { class: "cab" }, h("div", {}, h("h1", {}, t), sub && h("p", { class: "mu rompe", style: "margin-top:6px" }, sub)), h("div", { class: "fila" }, acc));
+
+/* ---------- anonimizar ---------- */
+function usarSeleccion(s, todo = true) {
+  if (!s) return;
+  E.sel = s; E.trabajo = null; E.hechos = null; E.cerradas = new Set(); E.marcados = new Set(todo ? s.docs.map((d) => d.rel) : []);
+  ir("anonimizar");
+}
+window.alSoltar = con(async (r) => { if (r.error) throw new Error(r.error); if (document.querySelector("dialog")) return; if (await dejarTrabajo()) usarSeleccion(await api("seleccion")); });
+async function dejarTrabajo() {
+  if (!E.trabajo) return true;
+  const pend = E.trabajo.docs.some((d) => !d.exportado && !d.error);
+  if (pend && !await dialogo("¿Dejar esta revisión?", h("p", {}, "Hay documentos sin exportar. Se perderá lo que has revisado."), { aceptar: "Dejar la revisión", cancelar: "Seguir revisando" })) return false;
+  E.trabajo = E.hechos = null; return true;
+}
+async function empezarDeNuevo() { if (!await dejarTrabajo()) return; await api("descartar"); await refrescar(); E.sel = null; ir("anonimizar"); }
+
+async function usarSegura() {
+  if (!E.bovedas.length) return dialogo("No tienes carpetas seguras", h("p", {}, "Crea una o convierte una carpeta que ya tengas."), { aceptar: "Ir a carpetas seguras" }).then((x) => x && ir("carpetas"));
+  const lista = E.bovedas.map((b, i) => h("label", { class: "op", style: "border-top:1px solid var(--ln);padding:8px 0" }, h("input", { type: "radio", name: "id", value: b.id, required: true, checked: i === 0, disabled: !b.existe }),
+    h("span", { class: "rompe" }, h("span", { style: "display:block;font-weight:600" }, b.nombre), h("span", { class: "mu pq" }, b.existe ? (b.abierta ? "Abierta" : "Cerrada") : "No se encuentra"))));
+  const id = await dialogo("Elige una carpeta segura", h("fieldset", { style: "border:0;padding:0;margin:0" }, h("legend", { class: "oculto" }, "Tus carpetas seguras"), lista), { aceptar: "Continuar", hacer: async (fd) => fd.get("id") });
+  if (!id) return;
+  const b = E.bovedas.find((x) => x.id === id);
+  if (!b.abierta && !await pedirClave(b, true)) return;
+  usarSeleccion(await api("elegir_boveda", { id }), false);
+}
+function construirArbol(docs) {
+  const raiz = { nombre: "", hijos: new Map(), docs: [] };
+  for (const d of docs) {
+    const p = d.rel.split("/"); let n = raiz; n.docs.push(d.rel);
+    p.slice(0, -1).forEach((x, i) => { if (!n.hijos.has(x)) n.hijos.set(x, { nombre: x, ruta: p.slice(0, i + 1).join("/"), hijos: new Map(), docs: [] }); n = n.hijos.get(x); n.docs.push(d.rel); });
+    n.hijos.set("/" + p.at(-1), { nombre: p.at(-1), doc: d, ruta: d.rel, docs: [d.rel] });
+  }
+  return raiz;
+}
+const visibles = () => E.sel.docs.filter((d) => E.ajustes.subcarpetas || d.rel.split("/").length <= 2);
+function pintarArbol() {
+  const ul = $("#arbol"); if (!ul) return;
+  const foco = document.activeElement?.dataset?.k, filas = [], docs = visibles();
+  const baja = (n, niv) => { for (const x of [...n.hijos.values()].sort((a, b) => !!a.doc - !!b.doc || a.nombre.localeCompare(b.nombre, "es", { numeric: true }))) {
+    const m = x.docs.filter((r) => E.marcados.has(r)).length, cerrada = E.cerradas.has(x.ruta);
+    filas.push(h("li", { style: `padding-left:${12 + niv * 24}px` },
+      x.doc ? h("span", { style: "width:32px" }) : h("button", { type: "button", class: "btn ico", style: "border:0;width:32px;background:none", "data-k": "b" + x.ruta, "aria-expanded": String(!cerrada), "aria-label": "Contenido de " + x.nombre, onclick: () => { cerrada ? E.cerradas.delete(x.ruta) : E.cerradas.add(x.ruta); pintarArbol(); } }, ico(cerrada ? "dcha" : "abajo", 16)),
+      h("label", { class: "op" }, h("input", { type: "checkbox", "data-k": "c" + x.ruta, checked: m === x.docs.length, indeterminate: m > 0 && m < x.docs.length, onchange: (e) => { x.docs.forEach((r) => e.target.checked ? E.marcados.add(r) : E.marcados.delete(r)); pintarArbol(); } }), ico(x.doc ? "doc" : "carpeta"), h("span", { class: "rompe", style: x.doc ? "" : "font-weight:600" }, x.nombre)),
+      x.doc && btn("Ver", () => verDocumento(x.doc.fuente, x.nombre), "", { "aria-label": "Ver " + x.nombre })));
+    if (!x.doc && !cerrada) baja(x, niv + 1);
+  } };
+  baja(construirArbol(docs), 0);
+  ul.replaceChildren(...filas);
+  if (foco) [...ul.querySelectorAll("[data-k]")].find((x) => x.dataset.k === foco)?.focus();
+  const n = docs.filter((d) => E.marcados.has(d.rel)).length;
+  $("#cuantos").textContent = plural(n, "documento elegido", "documentos elegidos") + (E.sel.saltados ? `. ${plural(E.sel.saltados, "archivo no compatible", "archivos no compatibles")}` : "");
+  $("#buscarDatos").disabled = !n;
+}
+PINTA.anonimizar = () => {
+  const zona = h("section", { class: "card soltar", "aria-label": "Elegir documentos" }, ico("subir", 38), h("div", {}, h("h2", {}, "Arrastra aquí archivos o carpetas"), h("p", { class: "mu" }, "PDF, Word, Excel y texto")),
+    h("div", { class: "fila", style: "justify-content:center" }, btn("Elegir archivos…", con(async () => usarSeleccion(await api("elegir_archivos")))), btn("Elegir carpeta…", con(async () => usarSeleccion(await api("elegir_carpeta")))), btn("Usar carpeta segura…", con(usarSegura))));
+  zona.addEventListener("dragover", (e) => { e.preventDefault(); zona.classList.add("encima"); }); ["dragleave", "drop"].forEach((x) => zona.addEventListener(x, () => zona.classList.remove("encima")));
+  return [cab("Anonimizar documentos", "Tus originales no se modifican."), zona, E.sel && [
+    h("section", { class: "card", "aria-label": "Documentos encontrados" }, h("div", { class: "row" }, h("div", { class: "rompe" }, h("h2", {}, E.sel.titulo), h("p", { class: "mu", id: "cuantos", role: "status" })),
+      h("label", { class: "op" }, h("input", { type: "checkbox", checked: E.ajustes.subcarpetas, onchange: con(async (e) => { E.ajustes = await api("guardar_ajustes", { cambios: { subcarpetas: e.target.checked } }); pintarArbol(); }) }), "Incluir subcarpetas")),
+      E.sel.docs.length ? h("ul", { id: "arbol", class: "arbol" }) : h("p", { class: "pad mu" }, "Aquí no hay documentos compatibles.")),
+    E.sel.docs.length > 0 && h("div", { class: "fila", style: "justify-content:flex-end" }, btn("Quitar selección", con(empezarDeNuevo)), btn("Buscar datos sensibles", con(analizar), "pri", { id: "buscarDatos" }))]];
+};
+PINTA.anonimizar.luego = async () => { if (E.sel?.docs.length) pintarArbol(); };
+
+async function analizar() {
+  await api("analizar", { rels: visibles().map((d) => d.rel).filter((r) => E.marcados.has(r)) });
+  const barra = h("progress", { max: 1, value: 0, "aria-label": "Progreso" }), txt = h("p", { role: "status" }, "Preparando…");
+  const turno = ++E.turno; $("#principal").replaceChildren(cab("Buscando datos sensibles"), h("section", { class: "card pad col" }, txt, barra));
+  for (;;) {
+    const t = await api("trabajo"); if (turno !== E.turno) return;
+    barra.max = t.progreso.total || 1; barra.value = t.progreso.hechos; txt.textContent = `${t.progreso.hechos} de ${t.progreso.total} documentos`;
+    if (t.progreso.estado === "listo") { E.trabajo = t; E.hechos = null; E.doc = (t.docs.find((d) => !d.error) || t.docs[0]).id; break; }
+    await new Promise((r) => setTimeout(r, 350));
+  }
+  ir("revision");
+}
+
+/* ---------- visor ---------- */
+class Visor {
+  constructor(fuente, titulo) {
+    this.fuente = fuente; this.busca = []; this.marcas = []; this.turno = 0;
+    this.hoja = h("div", { class: "hoja", tabindex: "0", role: "region", "aria-label": titulo });
+    this.nodo = h("section", { class: "card panel", "aria-label": titulo }, h("div", { class: "tit" }, h("h2", { class: "rompe" }, titulo), this.zoom = h("div", { class: "fila", style: "flex-wrap:nowrap;gap:6px", hidden: true }, h("button", { type: "button", class: "btn ico", "aria-label": "Alejar " + titulo, onclick: () => this.ampliar(-.25) }, "−"), h("button", { type: "button", class: "btn ico", "aria-label": "Acercar " + titulo, onclick: () => this.ampliar(.25) }, "+"))), this.hoja);
+    this.obs = new IntersectionObserver((xs) => xs.forEach((x) => { if (x.isIntersecting) this.cargar(x.target); }), { root: this.hoja, rootMargin: "600px" });
+  }
+  ampliar(d) { this.z = Math.min(3, Math.max(.5, (this.z || 1) + d)); this.hoja.style.setProperty("--zoom", this.z); this.junto?.(this.z); }
+  async abrir() {
+    const t = ++this.turno, alto = this.hoja.scrollTop;
+    if (!this.v) this.hoja.replaceChildren(h("p", { class: "mu" }, "Cargando…"));
+    let v; try { v = await api("ver", { fuente: this.fuente }); } catch (e) { if (t === this.turno) { this.v = null; this.hoja.replaceChildren(h("p", { class: "nota err" }, e.message)); } return; }
+    if (t !== this.turno) return;
+    this.v = v; this.marcas = v.marcas; this.busca = []; this.pintar(); this.hoja.scrollTop = alto; return v;
+  }
+  pintar() {
+    this.obs.disconnect(); this.lugares = new Map(); this.zoom.hidden = this.v.tipo !== "pdf"; this.zoom.style.display = this.zoom.hidden ? "none" : "";
+    if (this.v.tipo === "pdf") {
+      this.hoja.replaceChildren(...this.v.paginas.map((p, n) => { const e = h("div", { class: "pag", style: `aspect-ratio:${p.w}/${p.h}`, "data-n": n }); this.lugares.set(n, e); this.obs.observe(e); return e; }));
+    } else {
+      const pon = (e, c) => { this.lugares.set(c.id, e); e.texto = c.t; e.textContent = c.t; return e; };
+      this.hoja.replaceChildren(...this.v.secciones.flatMap((s) => [s.titulo && h("h2", { style: "margin:0 0 10px" }, s.titulo), ...s.bloques.map((b) => b.k === "tabla" ? h("div", { class: "tabla", tabindex: "0", role: "region", "aria-label": "Tabla" }, h("table", {}, h("tbody", {}, b.filas.map((f) => h("tr", {}, f.map((c) => pon(h("td"), c))))))) : pon(h(b.k === "h" ? "h3" : "p"), b))]).filter(Boolean));
+    }
+    this.marcar();
+  }
+  async cargar(e) {
+    if (e.img) return; e.img = true; const n = +e.dataset.n, t = this.turno;
+    try { const src = await api("pagina", { fuente: this.fuente, n }); if (t === this.turno) e.prepend(h("img", { src, alt: `Página ${n + 1} de ${this.v.paginas.length}` })); } catch { e.img = false; }
+  }
+  marcar() {
+    const pdf = this.v.tipo === "pdf", por = new Map();
+    if (this.tocados) for (const e of this.tocados) pdf ? e.querySelectorAll("i").forEach((x) => x.remove()) : (e.textContent = e.texto);
+    [...this.marcas, ...this.busca].forEach((m) => { if (!por.has(m.en)) por.set(m.en, []); por.get(m.en).push(m); });
+    this.tocados = [];
+    for (const [k, ms] of por) {
+      const e = this.lugares.get(k); if (!e) continue; this.tocados.push(e);
+      if (pdf) { ms.forEach((m) => { m.nodos = m.rects.map(([x, y, w, a]) => h("i", { class: m.clase, style: `left:${x}%;top:${y}%;width:${w}%;height:${a}%` })); e.append(...m.nodos); }); continue; }
+      const L = Array.from(e.texto), cortes = [...new Set([0, L.length, ...ms.flatMap((m) => [m.ini, m.fin])])].sort((a, b) => a - b); e.textContent = ""; ms.forEach((m) => { m.nodos = []; });
+      for (let i = 0; i < cortes.length - 1; i++) {
+        const t = L.slice(cortes[i], cortes[i + 1]).join(""), aqui = ms.filter((m) => m.ini <= cortes[i] && m.fin >= cortes[i + 1]);
+        if (!aqui.length) { e.append(t); continue; }
+        const n = h("mark", { class: aqui.at(-1).clase }, t); aqui.forEach((m) => m.nodos.push(n)); e.append(n);
+      }
+    }
+  }
+  async buscar(terminos, categorias) {
+    const t = this.turno; if (!this.v) return [];
+    const r = terminos.length || categorias.length ? await api("buscar", { fuente: this.fuente, terminos, categorias }) : [];
+    if (t !== this.turno) return []; this.busca = r; this.marcar(); return r;
+  }
+  mostrar(m) {
+    this.hoja.querySelectorAll(".activa").forEach((x) => x.classList.remove("activa")); if (!m?.nodos?.length) return;
+    m.nodos.forEach((x) => x.classList.add("activa"));
+    const a = m.nodos[0].getBoundingClientRect(), b = this.hoja.getBoundingClientRect(); this.hoja.scrollTop += a.top - b.top - b.height / 3; if (this.v.tipo === "pdf") this.hoja.scrollLeft += a.left - b.left - b.width / 3;
+    m.nodos[0].closest(".tabla")?.scrollTo({ left: Math.max(0, m.nodos[0].offsetLeft - 60) });
+  }
+}
+/* Buscador: palabras escritas y tipos de dato, varios a la vez */
+class Buscador {
+  constructor(visores, nombres) {
+    this.vs = visores; this.nombres = nombres; this.cats = new Set(); this.palabras = []; this.pos = -1; this.todas = []; this.n = 0;
+    const tecla = E.ini.mac ? "⌘F" : "Ctrl+F";
+    this.campo = h("input", { class: "fld", id: "buscar", type: "search", autocomplete: "off", spellcheck: "false", placeholder: "Escribe y pulsa Intro para añadir otra palabra", style: "flex:1 1 220px;width:auto",
+      oninput: () => { clearTimeout(this.t); this.t = setTimeout(() => this.lanzar(), 220); this.pintarFichas(); },
+      onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); this.intro(e.shiftKey); } if (e.key === "Escape") { this.limpiar(); } } });
+    this.cuenta = h("p", { role: "status", class: "pq", style: "min-width:130px" }); this.fichas = h("div", { class: "fichas", role: "group", "aria-label": "Tipos de dato y palabras" });
+    this.nodo = h("search", { class: "card buscador" + (nombres ? " doble" : "") }, h("div", { class: "fila" }, h("label", { for: "buscar", style: "font-weight:600" }, "Buscar ", h("span", { class: "mu pq" }, tecla)), this.campo, this.cuenta,
+      h("button", { type: "button", class: "btn ico", "aria-label": "Resultado anterior", onclick: () => this.mover(-1) }, ico("arriba")), h("button", { type: "button", class: "btn ico", "aria-label": "Resultado siguiente", onclick: () => this.mover(1) }, ico("abajo")), btn("Limpiar", () => this.limpiar())), this.fichas);
+    this.pintarFichas();
+  }
+  coincide(c) { const p = (t) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase(), q = p(this.campo.value.trim()); return !q || p(c.nombre).includes(q) || this.cats.has(c.id); }
+  pintarFichas() {
+    const foco = document.activeElement?.dataset?.f;
+    this.fichas.replaceChildren(...this.palabras.map((t) => h("button", { type: "button", class: "ficha", "aria-pressed": "true", "data-f": "p" + t, "aria-label": `Quitar la palabra ${t}`, onclick: () => { this.palabras = this.palabras.filter((x) => x !== t); this.pintarFichas(); this.lanzar(); } }, `«${t}»`)),
+      ...E.ini.categorias.filter((c) => this.coincide(c)).map((c) => h("button", { type: "button", class: "ficha", "data-f": c.id, "aria-pressed": String(this.cats.has(c.id)), onclick: () => { this.cats.has(c.id) ? this.cats.delete(c.id) : this.cats.add(c.id); this.pintarFichas(); this.lanzar(); } }, c.nombre)));
+    if (foco) [...this.fichas.children].find((x) => x.dataset.f === foco)?.focus();
+  }
+  intro(atras) { const t = this.campo.value.trim(); if (t) { if (!this.palabras.includes(t)) this.palabras.push(t); this.campo.value = ""; this.pintarFichas(); this.lanzar(); } else this.mover(atras ? -1 : 1); }
+  limpiar() { this.campo.value = ""; this.cats.clear(); this.palabras = []; this.pintarFichas(); this.lanzar(); }
+  activo() { return this.palabras.length || this.cats.size || this.campo.value.trim(); }
+  async lanzar() {
+    const n = ++this.n, ts = [...this.palabras, this.campo.value.trim()].filter((x) => x.length > 0);
+    try {
+      const rs = []; for (const v of this.vs) rs.push(await v.buscar(ts, [...this.cats])); if (n !== this.n) return;
+      this.todas = rs.flatMap((r, i) => r.map((m) => ({ m, v: this.vs[i] }))); this.pos = -1; this.partes = rs.map((r) => r.length);
+      if (this.todas.length) this.mover(1); else this.texto();
+    } catch (e) { alerta(e); }
+  }
+  texto() {
+    this.cuenta.textContent = !this.activo() ? "" : this.nombres ? this.partes.map((x, i) => `${this.nombres[i]}: ${x}`).join(" · ") : this.todas.length ? `${this.pos + 1} de ${this.todas.length}` : "Sin resultados";
+  }
+  mover(d) { if (this.todas.length) { this.pos = (this.pos + d + this.todas.length) % this.todas.length; const { m, v } = this.todas[this.pos]; this.vs.forEach((x) => x.mostrar(x === v ? m : null)); } this.texto(); }
+}
+function verDocumento(fuente, nombre, volver = E.vista) { E.visor = { fuente, nombre, volver }; ir("visor"); }
+PINTA.visor = () => {
+  const abrir = btn("Abrir documento…", con(async () => { const r = await api("abrir_para_ver"); if (r) verDocumento(r.fuente, r.nombre, null); }), E.visor ? "" : "pri");
+  if (!E.visor) { E.buscador = null; return [cab("Ver documentos", "Abre cualquier PDF, Word, Excel o texto y busca dentro. Los de una carpeta segura se ven sin crear copias."), h("div", { class: "fila" }, abrir, btn("Ir a carpetas seguras", () => ir("carpetas")))]; }
+  const { fuente, nombre, volver } = E.visor, v = new Visor(fuente, nombre); v.nodo.style.height = "calc(100vh - 280px)"; E.buscador = new Buscador([v]); PINTA.visor.v = v;
+  return [cab("Ver documento", null, volver && volver !== "visor" && btn("Volver", () => { E.visor = null; ir(volver); }), abrir), E.buscador.nodo, h("div", { id: "avisosVisor", class: "col" }), v.nodo];
+};
+PINTA.visor.luego = async () => { if (E.visor) { const v = await PINTA.visor.v.abrir(); if (v?.avisos.length) $("#avisosVisor")?.replaceChildren(...v.avisos.map((a) => h("p", { class: "nota" }, a))); } };
+
+/* ---------- revisión ---------- */
+const docActual = () => E.trabajo.docs.find((d) => d.id === E.doc);
+const estadoDoc = (d) => d.error ? ["No se puede", "er"] : d.exportado ? ["Exportado", "ok"] : d.revisado ? ["Revisado", "ok"] : ["Pendiente", "wa"];
+PINTA.revision = () => {
+  const d = docActual(), i = E.trabajo.docs.indexOf(d), ds = E.trabajo.docs, mover = (n) => { E.doc = ds[(i + n + ds.length) % ds.length].id; ir("revision"); };
+  const R = (PINTA.revision.R = { o: new Visor({ tipo: "trabajo", doc: d.id, lado: "original" }, "Original"), r: new Visor({ tipo: "trabajo", doc: d.id, lado: "resultado" }, "Resultado") });
+  const previo = E.buscador?.nombres ? E.buscador : null; E.buscador = new Buscador([R.o, R.r], ["Original", "Resultado"]);
+  if (previo) { E.buscador.cats = previo.cats; E.buscador.palabras = previo.palabras; E.buscador.campo.value = previo.campo.value; E.buscador.pintarFichas(); }
+  let quieto = 0; const junta = (a, b) => a.hoja.addEventListener("scroll", () => { if (quieto === a) { quieto = 0; return; } const y = (a.hoja.scrollHeight - a.hoja.clientHeight) || 1, z = a.hoja.scrollTop / y * (b.hoja.scrollHeight - b.hoja.clientHeight); if (Math.abs(b.hoja.scrollTop - z) > 2 || Math.abs(b.hoja.scrollLeft - a.hoja.scrollLeft) > 2) { quieto = b; b.hoja.scrollTop = z; b.hoja.scrollLeft = a.hoja.scrollLeft; } }); junta(R.o, R.r); junta(R.r, R.o);
+  for (const [a, c] of [[R.o, R.r], [R.r, R.o]]) a.junto = (z) => { c.z = z; c.hoja.style.setProperty("--zoom", z); };
+  const elegir = h("select", { class: "fld", "aria-label": "Documento", style: "max-width:100%", onchange: (e) => { E.doc = e.target.value; ir("revision"); } }, ds.map((x) => h("option", { value: x.id }, `${estadoDoc(x)[0]} · ${x.rel}`))); elegir.value = d.id;
+  return [cab("Revisa antes de exportar", d.rel, btn("Empezar de nuevo", con(empezarDeNuevo))),
+    ds.length > 1 && h("div", { class: "fila" }, btn("Anterior", () => mover(-1)), btn("Siguiente", () => mover(1)), elegir, h("p", { class: "mu", role: "status" }, `${ds.filter((x) => x.revisado).length} de ${ds.filter((x) => !x.error).length} revisados`)),
+    d.error ? h("p", { class: "nota err" }, d.error) : [
+      d.avisos.map((a) => h("p", { class: "nota" }, a)), d.imagenes > 0 && !d.quitar_imagenes && h("p", { class: "nota" }, "Las imágenes se quedan en la copia y no se analizan. Pueden tener firmas, caras o códigos QR."),
+      E.buscador.nodo, h("div", { class: "revision" }, R.o.nodo, R.r.nodo, h("section", { class: "card panel lateral", "aria-label": "Datos detectados", id: "datos" }))],
+    h("section", { class: "nota fila", style: "justify-content:space-between" }, h("div", {}, h("p", { style: "font-weight:600" }, "El riesgo no es cero. Comprueba siempre el resultado."),
+      !d.error && h("label", { class: "op" }, h("input", { type: "checkbox", id: "revisado", checked: d.revisado, disabled: !!d.exportado, onchange: con(async (e) => { await api("marcar", { doc: d.id, campo: "revisado", valor: e.target.checked }); await traer(); if (docActual().revisado) { const s = [...ds.slice(i + 1), ...ds.slice(0, i)].find((x) => !x.revisado && !x.error); if (s) { E.doc = s.id; avisar("Revisado. Pasas al siguiente."); } } ir("revision", E.doc !== d.id); if (E.doc === d.id) $("#revisado")?.focus(); }) }), "He revisado este documento entero")),
+      h("div", { class: "fila" }, !d.error && btn("Copiar texto para la IA", con(async () => { if (!docActual().revisado) throw new Error("Revisa el documento antes de copiar el texto."); copiar(await api("texto_para_ia", { doc: d.id })); })), btn("Exportar revisados…", con(exportar), "pri", { disabled: !ds.some((x) => x.revisado && !x.exportado) })))];
+};
+PINTA.revision.luego = async () => { const d = docActual(); if (d.error) return; const R = PINTA.revision.R, b = E.buscador; await Promise.all([pintarDatos(), R.o.abrir().then(() => R.r.abrir())]); if (b.activo() && b === E.buscador) b.lanzar(); };
+async function traer() { E.trabajo = await api("trabajo"); }
+async function cambiado() {
+  const antes = docActual().revisado; await traer(); const R = PINTA.revision.R, c = $("#revisado"); if (c) c.checked = docActual().revisado; if (antes && !docActual().revisado) avisar("Vuelve a revisar el documento: ha cambiado.");
+  await pintarDatos(); await R.o.abrir(); await R.r.abrir(); if (E.buscador.activo()) E.buscador.lanzar();
+}
+async function pintarDatos() {
+  const d = docActual(), xs = await api("datos_doc", { doc: d.id }), s = $("#datos"); if (!s) return;
+  const foco = document.activeElement?.dataset?.d, alto = $(".datos", s)?.scrollTop || 0, fijo = !!d.exportado;
+  const lista = h("div", { class: "datos" }, xs.map((x) => h("label", { class: "op" }, h("input", { type: "checkbox", "data-d": x.clave, checked: x.activo, disabled: fijo, onchange: con(async (e) => { await api("cambiar_dato", { clave: x.clave, activo: e.target.checked }); await cambiado(); }) }),
+    h("span", { class: "rompe" }, h("span", { style: "display:block;font-weight:500" }, x.texto), h("span", { class: "mu pq" }, x.categoria + (x.dudoso ? ". Compruébalo" : "") + (x.otros > 0 ? `. En ${x.otros} más` : ""))))));
+  const otro = h("form", { class: "pad col", style: "border-top:1px solid var(--ln);gap:8px;padding:14px 18px", onsubmit: con(async (e) => { e.preventDefault(); const c = $("#otro"); await api("anadir_dato", { doc: d.id, texto: c.value }); c.value = ""; await cambiado(); $("#otro")?.focus(); }) },
+    h("label", { for: "otro", style: "font-weight:600" }, "Ocultar otro texto"), h("div", { style: "display:flex;gap:8px" }, h("input", { id: "otro", class: "fld", required: true, autocomplete: "off", spellcheck: "false" }), h("button", { class: "btn" }, "Ocultar")),
+    d.imagenes > 0 && h("label", { class: "op", style: "padding:0;border:0" }, h("input", { type: "checkbox", checked: d.quitar_imagenes, onchange: con(async (e) => { await api("marcar", { doc: d.id, campo: "quitar_imagenes", valor: e.target.checked }); await traer(); ir("revision", false); }) }), `Quitar imágenes (${d.imagenes})`));
+  s.replaceChildren(h("div", { style: "padding:14px 18px" }, h("h2", {}, "Datos detectados"), h("p", { class: "mu pq", role: "status" }, `Se ocultan ${xs.filter((x) => x.activo).length} de ${xs.length}`)), lista, !fijo && otro);
+  lista.scrollTop = alto; if (foco) [...s.querySelectorAll("[data-d]")].find((x) => x.dataset.d === foco)?.focus();
+}
+async function exportar() {
+  let destino = E.destino || E.ajustes.ultimo_destino;
+  const n = E.trabajo.docs.filter((d) => d.revisado && !d.exportado).length, donde = h("p", { class: "codigo", style: "font-family:inherit" }, destino || "Elige una carpeta");
+  const r = await dialogo("Exportar " + plural(n, "copia", "copias"), [h("div", { class: "col", style: "gap:6px" }, h("p", { style: "font-weight:600" }, "Guardar en"), donde, h("div", {}, btn("Cambiar…", con(async () => { const x = await api("elegir_destino"); if (x) { destino = E.destino = x; donde.textContent = x; } })))),
+    h("p", { class: "mu" }, "Se repite la misma estructura de carpetas. Nunca se sobrescribe un archivo."), h("p", { class: "nota" }, "El riesgo no es cero. Comprueba cada copia antes de darla a una IA.")],
+    { aceptar: "Exportar", hacer: async () => { if (!destino) throw new Error("Elige dónde guardar las copias."); return api("exportar", { destino }); } });
+  if (!r) return; E.hechos = r; E.ajustes.ultimo_destino = destino; await traer(); await refrescar(); ir("hecho");
+}
+PINTA.hecho = () => {
+  const r = E.hechos;
+  return [cab(r.hechos.length ? plural(r.hechos.length, "copia guardada", "copias guardadas") : "No se ha guardado ninguna copia", E.ajustes.ultimo_destino || E.destino),
+    r.fallos.map((f) => h("p", { class: "nota err" }, `${f.nombre}: ${f.error}`)),
+    r.hechos.length > 0 && h("section", { class: "card", "aria-label": "Copias" }, r.hechos.map((x) => h("div", { class: "row" }, h("div", { class: "rompe", style: "flex:1 1 260px" }, h("p", { style: "font-weight:600" }, x.rel), h("p", { class: "mu pq" }, "No quedan los datos que marcaste")), h("div", { class: "fila" }, h("span", { class: "chapa ok" }, "Comprobado"), btn("Ver", () => verDocumento({ tipo: "trabajo", doc: x.doc, lado: "resultado" }, x.rel, "hecho"), "", { "aria-label": "Ver " + x.rel }), btn("Mostrar en la carpeta", con(() => api("mostrar", { ruta: x.ruta })), "", { "aria-label": "Mostrar en la carpeta " + x.rel }))))),
+    h("div", { class: "fila" }, r.quedan && btn("Seguir revisando", () => { E.hechos = null; const d = E.trabajo.docs.find((x) => !x.exportado && !x.error); if (d) E.doc = d.id; ir("revision"); }, "pri"), btn("Anonimizar otros", con(empezarDeNuevo)))];
+};
+
+/* ---------- carpetas seguras ---------- */
+async function crearBoveda() {
+  let donde = ""; const p = h("p", { class: "mu rompe" }, "Sin elegir");
+  const r = await dialogo("Crear carpeta segura", [campo("nombre", "Nombre", { required: true, maxlength: 80 }), h("div", { class: "col", style: "gap:6px" }, h("p", { style: "font-weight:600" }, "Dónde guardarla"), p, h("div", {}, btn("Elegir…", con(async () => { const x = await api("donde", { titulo: "Dónde guardar la carpeta segura" }); if (x) { donde = x; p.textContent = x; } })))), claveNueva()],
+    { aceptar: "Crear", hacer: async (fd) => { const clave = leerClave(fd); if (!donde) throw new Error("Elige dónde guardarla."); return { ...await api("boveda_crear", { donde, nombre: fd.get("nombre"), clave }), nombre: fd.get("nombre") }; } });
+  if (!r) return; await mostrarRecuperacion(r.recuperacion, r.nombre); await refrescar(); explorar(r.id);
+}
+async function convertir() {
+  const origen = await api("donde", { titulo: "Carpeta que quieres convertir" }); if (!origen) return;
+  const r = await dialogo("Convertir en carpeta segura", [h("p", { class: "rompe" }, origen), h("p", { class: "mu" }, "Se crea una copia cifrada al lado. La original no se toca hasta que tú lo decidas."), claveNueva()], { aceptar: "Convertir", hacer: async (fd) => api("convertir", { origen, clave: leerClave(fd) }) });
+  if (!r) return;
+  await refrescar(); await mostrarRecuperacion(r.recuperacion, E.bovedas.find((b) => b.id === r.id)?.nombre || "");
+  const barra = h("progress", { max: 1, value: 0, "aria-label": "Progreso" }), txt = h("p", { role: "status" }, "Cifrando…"); $("#principal").replaceChildren(cab("Convirtiendo la carpeta", origen), h("section", { class: "card pad col" }, txt, barra)); E.turno++;
+  let c; for (;;) { c = await api("conversion", { id: r.id }); barra.max = c.total || 1; barra.value = c.hechos; txt.textContent = `${c.hechos} de ${c.total} archivos cifrados y comprobados`; if (c.estado !== "en curso") break; await new Promise((x) => setTimeout(x, 300)); }
+  if (c.estado === "error") { await ir("carpetas"); throw new Error(`La conversión no ha terminado: ${c.error} Tu carpeta original sigue intacta.`); }
+  const borrar = await dialogo("Copia cifrada lista", [h("p", {}, `Se han cifrado y comprobado ${plural(c.total, "archivo", "archivos")}. La carpeta original sigue sin cifrar:`), h("p", { class: "codigo", style: "font-family:inherit" }, c.origen),
+    h("p", { class: "nota err" }, "Si la borras, no irá a la papelera y no se puede deshacer."), c.nube && h("p", { class: "nota" }, "Está en la nube. Borra también las copias sin cifrar de su papelera y de su historial de versiones, desde la web."), h("label", { class: "op" }, h("input", { type: "checkbox", required: true }), "Quiero borrar la carpeta original")], { aceptar: "Borrar original", cancelar: "Conservar original", peligro: true, hacer: () => api("borrar_original", { id: r.id }) });
+  avisar(borrar ? "Carpeta original borrada" : "Carpeta original conservada"); explorar(r.id);
+}
+async function recuperarBoveda(b) {
+  if (await dialogo(`Recuperar «${b.nombre}»`, [campo("rec", "Clave de recuperación", { required: true }), claveNueva()], { aceptar: "Cambiar contraseña", hacer: async (fd) => { await api("boveda_recuperar", { id: b.id, recuperacion: fd.get("rec"), nueva: leerClave(fd) }); return true; } })) { await refrescar(true); avisar("Contraseña cambiada"); }
+}
+async function cambiarClave(b) {
+  if (await dialogo(`Cambiar contraseña de «${b.nombre}»`, [campo("actual", "Contraseña actual", { type: "password", required: true }), claveNueva()], { aceptar: "Cambiar", hacer: async (fd) => { await api("boveda_cambiar_clave", { id: b.id, actual: fd.get("actual"), nueva: leerClave(fd) }); return true; } })) { await refrescar(true); avisar("Contraseña cambiada"); }
+}
+async function comoUnidad(b) {
+  if (await api("como_unidad", { id: b.id })) { await refrescar(true); return avisar("Abriendo Cryptomator. Escribe allí la contraseña."); }
+  if (await dialogo("Necesitas Cryptomator", [h("p", {}, "Es gratis y de código abierto. Muestra la carpeta como una unidad más del equipo."), h("p", { class: "mu" }, "Se abrirá su web oficial en tu navegador. Instálalo y vuelve a pulsar este botón.")], { aceptar: "Abrir la web oficial" })) await api("web_cryptomator");
+}
+PINTA.carpetas = () => [cab("Carpetas seguras", "Protegen tus documentos mientras están cerradas. Puedes tener todas las que quieras."),
+  E.bovedas.map((b) => h("section", { class: "card", "aria-label": b.nombre }, h("div", { class: "row" }, h("div", { class: "rompe", style: "flex:1 1 280px" }, h("h2", {}, b.nombre), h("p", { class: "mu pq" }, b.ruta)), h("span", { class: "chapa " + (!b.existe ? "er" : b.abierta ? "wa" : "ok") }, !b.existe ? "No se encuentra" : b.abierta ? "Abierta" : "Cerrada")),
+    h("div", { class: "row", style: "justify-content:flex-start" }, b.existe && [b.abierta ? [btn("Ver contenido", () => explorar(b.id), "pri"), btn("Cerrar ahora", con(() => cerrarBoveda(b)))] : btn("Abrir…", con(async () => { if (await pedirClave(b)) explorar(b.id); }), "pri"), btn("Cambiar contraseña…", con(() => cambiarClave(b))), !b.abierta && btn("He olvidado la contraseña…", con(() => recuperarBoveda(b))), btn("Abrir como unidad…", con(() => comoUnidad(b)))],
+      btn("Quitar de la lista", con(async () => { if (await dialogo("¿Quitar de la lista?", h("p", {}, "La carpeta y sus archivos no se borran. Podrás volver a añadirla."), { aceptar: "Quitar" })) { await api("boveda_quitar", { id: b.id }); await refrescar(true); } }))))),
+  h("div", { class: "tarjetas" }, [["Crear una nueva", "Eliges el nombre, el sitio y la contraseña.", "Crear…", crearBoveda], ["Convertir una carpeta", "Se cifra una copia y se comprueba archivo por archivo.", "Convertir…", convertir], ["Añadir una que ya existe", "Por ejemplo, una que creaste en tu otro equipo.", "Añadir…", async () => { if (await api("boveda_anadir")) await refrescar(true); }]].map(([t, d, b, f]) => h("section", { class: "card pad" }, h("div", {}, h("h2", {}, t), h("p", { class: "mu" }, d)), btn(b, con(f)))))];
+function explorar(id, ruta = "") { E.explorar = { id, ruta }; ir("explorar"); }
+const peso = (n) => n < 1024 ? n + " B" : n < 1048576 ? Math.round(n / 1024) + " KB" : (n / 1048576).toFixed(1).replace(".", ",") + " MB";
+PINTA.explorar = async () => {
+  const { id, ruta } = E.explorar, b = E.bovedas.find((x) => x.id === id), partes = ruta ? ruta.split("/") : []; let xs = [];
+  try { xs = await api("boveda_listar", { id, ruta }); } catch (e) { alerta(e); }
+  const un = (n) => (ruta ? ruta + "/" : "") + n, anon = con(async (r) => { if (!await dejarTrabajo()) return; usarSeleccion(await api("elegir_boveda", { id, rutas: [r] })); });
+  const importar = (carpeta) => con(async () => { const n = await api("boveda_importar", { id, ruta, carpeta }); if (n != null) { avisar(`${plural(n, "archivo añadido", "archivos añadidos")}. Los originales siguen donde estaban, sin cifrar.`); ir("explorar", false); } });
+  const extraer = (r) => con(async () => { const n = await api("boveda_extraer", { id, rutas: [r] }); if (n != null) avisar(`${plural(n, "copia guardada", "copias guardadas")} sin cifrar`); });
+  return [cab(b?.nombre || "Carpeta segura", null, btn("Volver a la lista", () => ir("carpetas")), btn("Cerrar ahora", con(() => cerrarBoveda(b)), "pri")),
+    h("nav", { "aria-label": "Ruta", class: "fila", style: "all:revert;display:flex;flex-wrap:wrap;gap:6px;align-items:center" }, btn("Inicio", () => explorar(id), "", { "aria-current": ruta ? null : "page" }), partes.map((p, i) => ["›", btn(p, () => explorar(id, partes.slice(0, i + 1).join("/")), "", { "aria-current": i === partes.length - 1 ? "page" : null })])),
+    h("div", { class: "fila" }, btn("Añadir archivos…", importar(false)), btn("Añadir carpeta…", importar(true)), btn("Anonimizar esta carpeta", () => anon(ruta))),
+    h("section", { class: "card", "aria-label": "Contenido" }, xs.length ? xs.map((x) => h("div", { class: "row" }, h("div", { class: "fila rompe", style: "flex:1 1 240px;flex-wrap:nowrap" }, ico(x.tipo === "carpeta" ? "carpeta" : "doc"), h("p", { class: "rompe" }, h("span", { style: x.tipo === "carpeta" ? "font-weight:600" : "" }, x.nombre), x.tipo === "archivo" && h("span", { class: "mu pq" }, "  " + peso(x.tam)))),
+      h("div", { class: "fila" }, x.tipo === "carpeta" ? btn("Entrar", () => explorar(id, un(x.nombre)), "", { "aria-label": "Entrar en " + x.nombre }) : x.visible && btn("Ver", () => verDocumento({ tipo: "boveda", id, ruta: un(x.nombre) }, x.nombre, "explorar"), "", { "aria-label": "Ver " + x.nombre }),
+        (x.tipo === "carpeta" || x.visible) && btn("Anonimizar", () => anon(un(x.nombre)), "", { "aria-label": "Anonimizar " + x.nombre }), btn("Sacar copia…", extraer(un(x.nombre)), "", { "aria-label": "Sacar copia de " + x.nombre }),
+        btn("Borrar…", con(async () => { if (await dialogo(`¿Borrar «${x.nombre}»?`, h("p", {}, "Se borra de la carpeta segura y no se puede deshacer."), { aceptar: "Borrar", peligro: true })) { await api("boveda_borrar", { id, ruta: un(x.nombre) }); ir("explorar", false); } }), "pel", { "aria-label": "Borrar " + x.nombre })))) : h("p", { class: "pad mu" }, "Está vacía."))];
+};
+
+/* ---------- recuperar ---------- */
+PINTA.recuperar = () => {
+  const sal = h("p", { style: "white-space:pre-wrap;flex:1;min-height:180px", class: "rompe" }), falta = h("p", { class: "nota", hidden: true, role: "status" }); let t, ultimo = "";
+  const cambia = (e) => { clearTimeout(t); const v = e.target.value; t = setTimeout(con(async () => { const r = await api("restaurar", { texto: v }); ultimo = sal.textContent = r.texto; falta.hidden = !r.faltan.length; falta.textContent = "No sé a qué dato corresponde: " + r.faltan.join(", "); }), 200); };
+  return [cab("Recuperar los datos reales", "Pega la respuesta de la IA. Las etiquetas se cambian aquí, en tu equipo."), h("div", { class: "tarjetas", style: "grid-template-columns:repeat(auto-fit,minmax(320px,1fr))" },
+    h("section", { class: "card pad", style: "align-items:stretch" }, h("label", { for: "resp" }, h("h2", {}, "Respuesta de la IA")), h("textarea", { id: "resp", class: "fld", rows: 14, spellcheck: "false", oninput: cambia })),
+    h("section", { class: "card pad", style: "align-items:stretch", "aria-label": "Con tus datos" }, h("h2", {}, "Con tus datos"), sal, falta, h("p", { class: "nota" }, "Este texto vuelve a tener datos reales. No lo pegues en la IA."), btn("Copiar texto", () => copiar(ultimo))))];
+};
+
+/* ---------- proteger de la IA ---------- */
+PINTA.ia = async () => {
+  const x = await api("aviso_ia"), ab = E.bovedas.filter((b) => b.abierta), n = E.bovedas.length;
+  const paso = (num, t, ...c) => h("section", { class: "card pad col", "aria-label": t }, h("h2", {}, `${num}. ${t}`), ...c);
+  const codigo = (t) => h("p", { class: "codigo", style: "white-space:pre-wrap", tabindex: "0" }, t);
+  const elegirDestino = btn(E.ajustes.ultimo_destino ? "Cambiar carpeta…" : "Elegir carpeta…", con(async () => { const r = await api("elegir_destino"); if (r) { E.ajustes.ultimo_destino = E.destino = r; ir("ia", false); } }));
+  return [cab("Proteger de la IA", "Tres pasos antes de abrir una IA con acceso a tu equipo. El primero es el que protege de verdad."),
+    paso(1, "Cierra tus carpetas seguras", n ? h("ul", {}, E.bovedas.map((b) => h("li", { class: "row", style: "padding:10px 0" }, h("div", { class: "rompe", style: "flex:1 1 260px" }, h("p", { style: "font-weight:600" }, b.nombre), h("p", { class: "mu pq" }, b.ruta)), h("span", { class: "chapa " + (b.abierta ? "wa" : "ok") }, b.abierta ? "Abierta" : "Cerrada"), b.abierta && btn("Cerrar ahora", con(async () => { await cerrarBoveda(b); ir("ia", false); }), "", { "aria-label": "Cerrar ahora " + b.nombre })))) : h("p", { class: "mu" }, "Todavía no tienes carpetas seguras."),
+      h("div", { class: "fila" }, ab.length > 1 && btn("Cerrar todas", con(async () => { await api("boveda_cerrar_todas"); await refrescar(); ir("ia", false); }), "pri"), !n && btn("Ir a carpetas seguras", () => ir("carpetas")))),
+    paso(2, "Da acceso solo a la carpeta de las copias", h("p", { class: "rompe" }, E.ajustes.ultimo_destino || "Aún no has elegido dónde se guardan las copias."), h("div", { class: "fila" }, E.ajustes.ultimo_destino && btn("Copiar ruta", () => copiar(E.ajustes.ultimo_destino)), elegirDestino)),
+    paso(3, "Pega estas instrucciones en tu IA", h("p", { class: "mu" }, "Ponlas en sus instrucciones personalizadas, o en el archivo CLAUDE.md. Es una petición, no un candado, y la IA verá el nombre y la ruta de esas carpetas."), codigo(x.instrucciones), h("div", {}, btn("Copiar instrucciones", () => copiar(x.instrucciones), "pri"))),
+    h("section", { class: "card pad col", "aria-label": "Bloqueo en Claude Code" }, h("div", { class: "cab" }, h("h2", {}, "Si usas Claude Code"), n > 0 && !x.error && h("span", { class: "chapa " + (x.faltan.length ? "wa" : "ok") }, x.faltan.length ? "Sin bloquear" : "Bloqueo activado")),
+      h("p", { class: "mu" }, "Además de pedirlo, puedes prohibírselo. No es total: un script puede saltarse la regla."), x.error && h("p", { class: "nota err" }, x.error), h("p", { class: "rompe" }, "Archivo: " + x.archivo), n > 0 && codigo(x.regla),
+      n > 0 && h("div", { class: "fila" }, x.faltan.length > 0 && !x.error && btn("Activar bloqueo…", con(async () => { if (await dialogo("Activar el bloqueo en Claude Code", [h("p", {}, "Se añadirán estas reglas a tus ajustes. Lo demás no cambia y se guarda una copia del archivo anterior."), codigo(x.faltan.join("\n"))], { aceptar: "Activar" })) { await api("bloquear_claude_code"); avisar("Bloqueo activado"); ir("ia", false); } }), "pri"),
+        btn("Copiar regla", () => copiar(x.regla)), x.protegidas.length > 0 && btn("Quitar bloqueo", con(async () => { await api("desbloquear_claude_code"); avisar("Bloqueo quitado"); ir("ia", false); }))))];
+};
+
+/* ---------- ajustes ---------- */
+const TIEMPO = { 0: "Nunca", 1: "1 minuto", 5: "5 minutos", 15: "15 minutos", 30: "30 minutos", 60: "1 hora" };
+PINTA.ajustes = () => {
+  const g = (c) => con(async () => { E.ajustes = await api("guardar_ajustes", { cambios: c }); document.documentElement.dataset.tema = E.ajustes.tema; });
+  const casilla = (k, t, ayuda, dis) => h("label", { class: "row op" }, h("span", {}, t, ayuda && h("span", { class: "mu pq", style: "display:block" }, ayuda)), h("input", { type: "checkbox", checked: E.ajustes[k] && !dis, disabled: dis, onchange: (e) => g({ [k]: e.target.checked })() }));
+  const nunca = E.ajustes.cierre_minutos === 0;
+  const cierre = h("select", { id: "cierre", class: "fld", onchange: con(async (e) => { await g({ cierre_minutos: +e.target.value })(); await ir("ajustes", false); $("#cierre").focus(); }) }, E.ini.tiempos.map((t) => h("option", { value: t }, TIEMPO[t]))); cierre.value = E.ajustes.cierre_minutos;
+  const tema = h("select", { id: "tema", class: "fld", onchange: (e) => g({ tema: e.target.value })() }, [["sistema", "Como el sistema"], ["claro", "Claro"], ["oscuro", "Oscuro"]].map(([v, t]) => h("option", { value: v }, t))); tema.value = E.ajustes.tema;
+  const lista = h("textarea", { id: "milista", class: "fld", rows: 4, spellcheck: "false" }); lista.value = E.ini.mi_lista.join("\n");
+  return [h("h1", {}, "Ajustes"),
+    h("section", { class: "card", "aria-label": "Carpetas seguras" }, h("div", { class: "row" }, h("h2", {}, "Carpetas seguras")), h("div", { class: "row" }, h("div", { style: "flex:1 1 280px" }, h("label", { for: "cierre" }, "Cierre automático por inactividad"), h("p", { class: "mu pq" }, nunca ? "Menos seguro: solo pide la contraseña al reiniciar el equipo o salir de la app. Al cerrar la ventana, se minimiza." : "Al pasar ese tiempo, pedirá la contraseña otra vez.")), cierre),
+      casilla("cerrar_al_terminar", "Cerrar al terminar de anonimizar", "Si la app la abrió para esa tarea"), casilla("cerrar_al_bloquear", "Cerrar al bloquear o suspender el equipo", nunca ? "No se aplica con «Nunca»" : null, nunca)),
+    h("section", { class: "card", "aria-label": "General" }, h("div", { class: "row" }, h("h2", {}, "General")), h("div", { class: "row" }, h("label", { for: "tema" }, "Apariencia"), tema), casilla("recordar_destino", "Recordar la última ubicación de guardado"), casilla("quitar_imagenes", "Quitar imágenes de las copias", "Logos, firmas, fotos y códigos QR")),
+    h("section", { class: "card pad col" }, h("div", {}, h("h2", {}, "Qué se oculta por defecto"), h("p", { class: "mu" }, "Todo se detecta. Aquí eliges qué sale ya marcado para ocultar.")), h("div", { class: "fila", style: "gap:4px 22px" }, E.ini.categorias.map((c) => h("label", { class: "op" }, h("input", { type: "checkbox", checked: c.activa, onchange: (e) => { c.activa = e.target.checked; g({ categorias: Object.fromEntries(E.ini.categorias.map((x) => [x.id, x.activa])) })(); } }), c.nombre)))),
+    h("section", { class: "card pad col" }, h("div", {}, h("label", { for: "milista" }, h("h2", {}, "Mi lista")), h("p", { class: "mu" }, "Palabras que siempre se ocultan, una por línea. Se guarda cifrada.")), lista, h("div", {}, btn("Guardar lista", con(async () => { E.ini.mi_lista = await api("guardar_mi_lista", { palabras: lista.value.split("\n") }); lista.value = E.ini.mi_lista.join("\n"); avisar("Lista guardada"); })))),
+    h("section", { class: "card pad col" }, h("div", {}, h("h2", {}, "Equivalencias"), h("p", { class: "mu" }, "La tabla que une cada etiqueta con su dato real. Se guarda cifrada en este equipo.")), h("div", {}, btn("Borrar equivalencias…", con(async () => { if (await dialogo("¿Borrar las equivalencias?", h("p", {}, "No podrás recuperar los datos reales de las copias que ya has hecho."), { aceptar: "Borrar", peligro: true })) { await api("borrar_equivalencias"); avisar("Equivalencias borradas"); } }), "pel"))),
+    h("p", { class: "mu pq" }, "Versión " + E.ini.version)];
+};
+
+/* ---------- arranque ---------- */
+document.addEventListener("keydown", (e) => {
+  if ((E.ini?.mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") { e.preventDefault(); if (E.buscador?.nodo.isConnected && !$("dialog")) { E.buscador.campo.focus(); E.buscador.campo.select(); } }
+});
+document.addEventListener("dragover", (e) => e.preventDefault()); document.addEventListener("drop", (e) => e.preventDefault());
+let ultima = 0; ["pointerdown", "keydown", "wheel"].forEach((x) => document.addEventListener(x, () => { if (E.ini && Date.now() - ultima > 15000) { ultima = Date.now(); api("actividad").catch(() => {}); } }, { passive: true }));
+async function arrancar() {
+  if (E.ini) return; E.ini = await api("inicio"); E.ajustes = E.ini.ajustes; E.bovedas = E.ini.bovedas; document.documentElement.dataset.tema = E.ajustes.tema;
+  await ir("anonimizar", false); if (E.ini.aviso) alerta(new Error(E.ini.aviso)); setInterval(() => refrescar().catch(() => {}), 3000);
+}
+if (window.pywebview?.api) arrancar(); else window.addEventListener("pywebviewready", arrancar);
+if (window.puentePruebas) arrancar();

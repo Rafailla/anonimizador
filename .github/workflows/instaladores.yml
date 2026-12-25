@@ -1,0 +1,26 @@
+# Crea los instaladores en GitHub: pestaña Actions > Instaladores > Run workflow. Se descargan al final de la ejecución.
+name: Instaladores
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: choco install innosetup -y --no-progress
+      - run: ./construir_windows.ps1
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: "salida/*.exe" }
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: PYTHON=python bash construir_mac.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: mac-apple-silicon, path: "salida/*.dmg" }

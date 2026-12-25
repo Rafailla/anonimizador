@@ -1,0 +1,5 @@
+-r requisitos.txt
+pyinstaller==6.22.3
+pytest
+python-docx
+openpyxl

@@ -1,0 +1,252 @@
+"""Puente entre la interfaz y el programa. Solo se puede llamar a los métodos m_*."""
+import logging
+import subprocess
+import sys
+import webbrowser
+from pathlib import Path
+
+from . import VERSION, aviso_ia
+from .almacen import TIEMPOS, Ajustes, Secretos
+from .boveda import CONFIG
+from .bovedas import GestorBovedas, buscar_cryptomator
+from .formatos import EXTENSIONES
+from .trabajo import Servicio
+
+WEB_CRYPTOMATOR = "https://cryptomator.org/downloads/"
+
+
+class Api:
+    def __init__(self, dialogos=None):
+        self._ajustes, self._secretos = Ajustes(), Secretos()
+        self._bovedas = GestorBovedas(self._ajustes)
+        self._servicio = Servicio(self._ajustes, self._secretos, self._bovedas)
+        self._bovedas.al_cerrar = self._servicio.olvidar_boveda
+        self._dialogos, self._salir = dialogos, lambda: None
+        self._bovedas.vigilar()
+
+    def llamar(self, nombre, args=None):
+        f = getattr(self, "m_" + str(nombre), None)
+        if f is None:
+            return {"error": "Acción desconocida."}
+        try:
+            return {"ok": f(**(args or {}))}
+        except Exception as e:
+            if type(e).__module__.startswith("anonimizador"):
+                return {"error": str(e)}
+            logging.getLogger("anonimizador").error("Fallo en %s: %s", nombre, type(e).__name__)  # sin datos personales
+            if isinstance(e, PermissionError):
+                return {"error": "El sistema no permite acceder a ese archivo o carpeta."}
+            if isinstance(e, FileNotFoundError):
+                return {"error": "Ese archivo o carpeta ya no está ahí."}
+            if isinstance(e, OSError):
+                return {"error": "No se ha podido leer o guardar. Comprueba el espacio libre y los permisos."}
+            return {"error": "Algo ha fallado. Prueba otra vez."}
+
+    # ---------- general ----------
+    def m_inicio(self):
+        return {"version": VERSION, "mac": sys.platform == "darwin", "ajustes": self._ver_ajustes(), "bovedas": self._bovedas.lista(),
+                "categorias": self._servicio.categorias(), "mi_lista": self._secretos.datos["mi_lista"], "aviso": self._secretos.error,
+                "tiempos": TIEMPOS, "extensiones": sorted(EXTENSIONES)}
+
+    def _ver_ajustes(self):
+        return {k: v for k, v in self._ajustes.items() if k != "bovedas"}
+
+    def m_estado(self):
+        return {"bovedas": self._bovedas.lista()}
+
+    def m_actividad(self):
+        self._bovedas.usar()
+
+    def m_guardar_ajustes(self, cambios):
+        cambios = {k: v for k, v in cambios.items() if k in ("tema", "recordar_destino", "cierre_minutos", "cerrar_al_terminar", "cerrar_al_bloquear", "quitar_imagenes", "subcarpetas", "categorias")}
+        if cambios.get("cierre_minutos", 15) not in TIEMPOS or cambios.get("tema", "sistema") not in ("sistema", "claro", "oscuro"):
+            return self._ver_ajustes()
+        if cambios.get("recordar_destino") is False:
+            self._ajustes["ultimo_destino"] = ""
+        self._ajustes.guardar(**cambios)
+        return self._ver_ajustes()
+
+    def m_guardar_mi_lista(self, palabras):
+        vistas = list(dict.fromkeys(" ".join(p.split()) for p in palabras if len(p.strip()) > 1))
+        self._secretos.datos["mi_lista"] = vistas
+        self._secretos.guardar()
+        return vistas
+
+    def m_borrar_equivalencias(self):
+        self._secretos.borrar_equivalencias()
+
+    def m_restaurar(self, texto):
+        nuevo, faltan = self._secretos.restaurar(texto)
+        return {"texto": nuevo, "faltan": faltan}
+
+    def m_salir(self):
+        self._bovedas.cerrar_todas()
+        self._salir()
+
+    # ---------- elegir ----------
+    def m_elegir_archivos(self):
+        r = self._dialogos.archivos("Elegir documentos", True)
+        return self._elegido(r) if r else None
+
+    def m_elegir_carpeta(self):
+        r = self._dialogos.carpeta("Elegir carpeta")
+        return self._elegido([r]) if r else None
+
+    def _elegido(self, rutas):
+        self._servicio.elegir_disco(rutas)
+        return self._servicio.ver_seleccion()
+
+    def _servicio_soltar(self, rutas):
+        if not rutas:
+            return {"error": "No se ha podido leer lo que has soltado. Usa los botones para elegirlo."}
+        try:
+            return {"ok": self._elegido(rutas)}
+        except Exception as e:
+            return {"error": str(e) if type(e).__module__.startswith("anonimizador") else "No se ha podido leer lo que has soltado."}
+
+    def m_seleccion(self):
+        return self._servicio.ver_seleccion()
+
+    def m_elegir_boveda(self, id, rutas=("",)):
+        self._servicio.elegir_boveda(id, rutas)
+        return self._servicio.ver_seleccion()
+
+    def m_elegir_destino(self):
+        r = self._dialogos.carpeta("Guardar las copias en", self._ajustes["ultimo_destino"])
+        if r and self._ajustes["recordar_destino"]:
+            self._ajustes.guardar(ultimo_destino=r)
+        return r
+
+    def m_abrir_para_ver(self):
+        r = self._dialogos.archivos("Ver un documento", False)
+        return {"fuente": {"tipo": "disco", "ruta": r[0]}, "nombre": Path(r[0]).name} if r else None
+
+    # ---------- trabajo ----------
+    def m_analizar(self, rels):
+        self._servicio.analizar(rels)
+
+    def m_trabajo(self):
+        return self._servicio.trabajo()
+
+    def m_datos_doc(self, doc):
+        return self._servicio.datos_doc(doc)
+
+    def m_cambiar_dato(self, clave, activo):
+        self._servicio.cambiar_dato(clave, activo)
+
+    def m_anadir_dato(self, doc, texto):
+        self._servicio.anadir_dato(doc, texto)
+
+    def m_marcar(self, doc, campo, valor):
+        self._servicio.marcar(doc, campo, valor)
+
+    def m_texto_para_ia(self, doc):
+        return self._servicio.texto_para_ia(doc)
+
+    def m_exportar(self, destino):
+        return self._servicio.exportar(destino)
+
+    def m_descartar(self):
+        self._servicio.descartar()
+
+    # ---------- visor ----------
+    def m_ver(self, fuente):
+        return self._servicio.ver(fuente)
+
+    def m_pagina(self, fuente, n):
+        return self._servicio.pagina(fuente, n)
+
+    def m_buscar(self, fuente, terminos, categorias):
+        return self._servicio.buscar(fuente, terminos, categorias)
+
+    def m_mostrar(self, ruta):
+        p = Path(ruta)
+        if ruta not in [d["exportado"] for d in self._servicio.docs.values()] or not p.exists():
+            return
+        if sys.platform == "win32":
+            subprocess.Popen(f'explorer /select,"{p}"')
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", str(p)])
+        else:
+            subprocess.Popen(["xdg-open", str(p.parent)])
+
+    # ---------- carpetas seguras ----------
+    def m_donde(self, titulo="Elegir carpeta"):
+        return self._dialogos.carpeta(titulo)
+
+    def m_boveda_crear(self, donde, nombre, clave):
+        i, rec = self._bovedas.crear(donde, nombre, clave)
+        return {"id": i, "recuperacion": rec}
+
+    def m_boveda_anadir(self):
+        r = self._dialogos.carpeta("Elegir una carpeta segura que ya existe")
+        return self._bovedas.anadir(r) if r else None
+
+    def m_boveda_quitar(self, id):
+        self._bovedas.quitar(id)
+
+    def m_boveda_abrir(self, id, clave, tarea=False):
+        self._bovedas.abrir(id, clave, tarea)
+
+    def m_boveda_cerrar(self, id):
+        self._bovedas.cerrar(id)
+
+    def m_boveda_cerrar_todas(self):
+        self._bovedas.cerrar_todas()
+
+    def m_boveda_recuperar(self, id, recuperacion, nueva):
+        self._bovedas.recuperar(id, recuperacion, nueva)
+
+    def m_boveda_cambiar_clave(self, id, actual, nueva):
+        self._bovedas.abrir(id, actual)
+        self._bovedas.boveda(id).cambiar_clave(nueva)
+
+    def m_boveda_listar(self, id, ruta=""):
+        return [{"nombre": n, "tipo": t, "tam": s, "visible": Path(n).suffix.lower() in EXTENSIONES} for n, t, s in self._bovedas.boveda(id).listar(ruta)]
+
+    def m_boveda_importar(self, id, ruta, carpeta):
+        r = self._dialogos.carpeta("Añadir una carpeta") if carpeta else self._dialogos.archivos("Añadir archivos", True, True)
+        return self._bovedas.importar(id, [r] if carpeta else r, ruta) if r else None
+
+    def m_boveda_extraer(self, id, rutas):
+        r = self._dialogos.carpeta("Guardar una copia sin cifrar en")
+        return self._bovedas.extraer(id, rutas, r) if r else None
+
+    def m_boveda_borrar(self, id, ruta):
+        self._bovedas.boveda(id).borrar(ruta)
+
+    def m_convertir(self, origen, clave):
+        i, rec = self._bovedas.convertir(origen, clave)
+        return {"id": i, "recuperacion": rec}
+
+    def m_conversion(self, id):
+        return self._bovedas.estado_conversion(id)
+
+    def m_borrar_original(self, id):
+        self._bovedas.borrar_original(id)
+
+    def m_como_unidad(self, id):
+        """Abre la carpeta con Cryptomator, si está instalado."""
+        app = buscar_cryptomator()
+        if not app:
+            return False
+        archivo = Path(self._bovedas._info(id)["ruta"]) / CONFIG
+        self._bovedas.cerrar(id)
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", "-a", str(app), str(archivo)])
+        else:
+            subprocess.Popen([str(app), str(archivo)])
+        return True
+
+    # ---------- proteger de la IA ----------
+    def m_aviso_ia(self):
+        return aviso_ia.estado(self._bovedas.lista(), self._ajustes["ultimo_destino"])
+
+    def m_bloquear_claude_code(self):
+        return aviso_ia.aplicar(self._bovedas.lista())
+
+    def m_desbloquear_claude_code(self):
+        aviso_ia.quitar(self._bovedas.lista())
+
+    def m_web_cryptomator(self):
+        webbrowser.open(WEB_CRYPTOMATOR)

@@ -1,0 +1,32 @@
+# CLAUDE.md
+
+App de escritorio (Windows y Mac) que anonimiza documentos en local. Python 3.12 + pywebview, interfaz en HTML/JS sin librerías externas.
+
+## Mapa
+- `anonimizador/config/regiones/es.json`: reglas de España. Otro país = otro archivo. Nada regional en el código.
+- `deteccion.py`: reglas > contexto > modelo spaCy > nombres de pila. `texto.py`: comparación y sustitución.
+- `formatos/`: `pdf.py`, `ooxml.py` (Word y Excel editando el XML), `plano.py`. Misma interfaz, descrita en `__init__.py`.
+- `boveda.py`: formato Cryptomator 8. `bovedas.py`: varias carpetas, cierre automático, convertir.
+- `trabajo.py`: selección, análisis, revisión, exportación, visor y buscador. `almacen.py`: ajustes y equivalencias cifradas.
+- `aviso_ia.py`: instrucciones para la IA y bloqueo en `~/.claude/settings.json`.
+- `api.py`: única puerta desde la interfaz (`llamar` → `m_*`). `ui/`: interfaz.
+
+## Reglas que no se rompen
+1. Ninguna conexión a internet desde la app.
+2. Nunca se modifica un original. Nunca se sobrescribe un archivo.
+3. Nada se exporta sin revisar, y toda copia se reabre y se comprueba (`restos`). Si queda algo, no se guarda.
+4. Nada de datos personales en registros ni en mensajes de error.
+5. El texto de documentos entra en la interfaz como texto, nunca como HTML.
+6. No cambiar `boveda.py` sin comprobar que Cryptomator abre la carpeta y al revés.
+7. `pymupdf` fijo en 1.27.2.3: la 2.3 descoloca el texto tras borrar.
+8. Textos en español, frases cortas. WCAG 2.2 AA en claro y oscuro.
+
+## Comprobar
+- `python -m pytest -q pruebas`
+- `python pruebas/recorrido_ui.py capturas` (necesita `playwright` y Chrome; `AXE=ruta/axe.min.js` añade accesibilidad)
+- `python iniciar.py --autoprueba`
+
+## Estado
+- Hecho: PDF con texto, Word, Excel, txt/csv/md, varias carpetas seguras, visor, buscador, recuperar, proteger de la IA, instaladores.
+- Sin probar en equipos reales: instalador de Windows, `.dmg`, arrastrar y soltar, detección de pantalla bloqueada, Cryptomator como unidad.
+- Pendiente: fase 2, OCR de escaneados e imágenes. Fase 3, Pages y Numbers en Mac.

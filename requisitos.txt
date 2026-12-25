@@ -1,0 +1,8 @@
+pymupdf==1.27.2.3        # no subir sin probar: la 2.3 descoloca el texto tras borrar
+lxml==6.2.1
+cryptography==51.0.1
+pywebview==6.2.1
+keyring==25.7.0
+spacy==3.8.21
+es_core_news_md @ https://github.com/explosion/spacy-models/releases/download/es_core_news_md-3.8.0/es_core_news_md-3.8.0-py3-none-any.whl
+pyobjc-framework-Quartz ; sys_platform == "darwin"

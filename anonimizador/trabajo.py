@@ -1,0 +1,414 @@
+"""Un trabajo: elegir documentos, detectar, revisar y exportar. También el visor y el buscador."""
+import os
+import re
+import threading
+from collections import OrderedDict
+from pathlib import Path, PurePosixPath
+
+from .boveda import _escribir, es_boveda
+from .bovedas import ruta_libre
+from .deteccion import Detector, Region, prioridad
+from .formatos import EXTENSIONES, ErrorFormato, abrir
+from .texto import Sustituidor, clave, etiqueta_segura, patron_valor, plegar
+
+MAX_DOCS = 5000
+MAX_BYTES = 200 * 1024 * 1024
+
+
+class ErrorTrabajo(Exception):
+    pass
+
+
+class Servicio:
+    def __init__(self, ajustes, secretos, bovedas):
+        self.ajustes, self.secretos, self.bovedas = ajustes, secretos, bovedas
+        self.region = Region(ajustes["region"])
+        self.cerrojo = threading.RLock()
+        self.seleccion, self.docs, self.valores = None, OrderedDict(), OrderedDict()
+        self.progreso = {"estado": "inactivo", "hechos": 0, "total": 0}
+        self.version, self._cache, self._ronda = 0, OrderedDict(), 0
+
+    def detector(self):
+        return Detector(self.region, self.secretos.datos["mi_lista"])
+
+    def categorias(self):
+        propias = self.ajustes["categorias"]
+        return [{"id": c["id"], "nombre": c["nombre"], "activa": propias.get(c["id"], c["activa"])} for c in self.region.categorias.values()]
+
+    def _nombre_cat(self, c):
+        return {"mi_lista": "Mi lista", "manual": "Añadido por ti"}.get(c) or self.region.categorias[c]["nombre"]
+
+    # ---------- selección ----------
+    def elegir_disco(self, rutas):
+        docs, raiz_unica, saltados = [], None, 0
+        rutas = [Path(r) for r in rutas]
+        destino = self.ajustes["ultimo_destino"]
+        for r in rutas:
+            if r.is_dir():
+                if es_boveda(r):
+                    raise ErrorTrabajo("Esa es una carpeta segura cerrada. Usa el botón «Usar carpeta segura».")
+                raiz_unica = r.name
+                for d, subs, nombres in os.walk(r):
+                    subs[:] = sorted(s for s in subs if not s.startswith(".") and not (Path(d) / s).is_symlink()
+                                     and not es_boveda(Path(d) / s) and str(Path(d) / s) != destino)
+                    for n in sorted(nombres):
+                        p = Path(d) / n
+                        if self._vale(n) and not p.is_symlink():
+                            docs.append({"rel": f"{r.name}/{p.relative_to(r).as_posix()}", "fuente": {"tipo": "disco", "ruta": str(p)}})
+                        elif not n.startswith((".", "~$")):
+                            saltados += 1
+                        if len(docs) > MAX_DOCS:
+                            raise ErrorTrabajo(f"Hay más de {MAX_DOCS} documentos. Elige una carpeta más pequeña.")
+            elif r.is_file():
+                if self._vale(r.name):
+                    docs.append({"rel": r.name, "fuente": {"tipo": "disco", "ruta": str(r)}})
+                else:
+                    saltados += 1
+        self._nueva_seleccion(raiz_unica if len(rutas) == 1 and raiz_unica else "Archivos elegidos", docs, saltados)
+
+    def elegir_boveda(self, i, rutas=("",)):
+        b = self.bovedas.boveda(i)
+        nombre = next(x["nombre"] for x in self.bovedas.lista() if x["id"] == i)
+        docs, saltados = [], 0
+        for r in rutas:
+            todos = list(b.recorrer(r)) if r == "" or not self._vale(r) or self._es_carpeta(b, r) else [r]
+            for a in todos:
+                if self._vale(a.rsplit("/", 1)[-1]):
+                    docs.append({"rel": f"{nombre}/{a}", "fuente": {"tipo": "boveda", "id": i, "ruta": a}})
+                else:
+                    saltados += 1
+        self._nueva_seleccion(nombre, docs, saltados, i)
+
+    @staticmethod
+    def _es_carpeta(b, r):
+        padre, _, n = r.rpartition("/")
+        return any(x == n and t == "carpeta" for x, t, _ in b.listar(padre))
+
+    @staticmethod
+    def _vale(n):
+        return Path(n).suffix.lower() in EXTENSIONES and not n.startswith((".", "~$"))
+
+    def _nueva_seleccion(self, titulo, docs, saltados, boveda=None):
+        self.seleccion = {"titulo": titulo, "docs": docs, "saltados": saltados, "boveda": boveda}
+
+    def ver_seleccion(self):
+        s = self.seleccion
+        return s and {"titulo": s["titulo"], "saltados": s["saltados"], "boveda": s["boveda"],
+                      "docs": [{"rel": d["rel"], "fuente": d["fuente"]} for d in s["docs"]]}
+
+    # ---------- lectura con memoria corta ----------
+    def _bytes(self, f):
+        if f["tipo"] == "disco":
+            p = Path(f["ruta"])
+            if p.stat().st_size > MAX_BYTES:
+                raise ErrorFormato("El archivo pesa más de 200 MB.")
+            return p.read_bytes()
+        if f["tipo"] == "boveda":
+            return self.bovedas.boveda(f["id"]).leer(f["ruta"])
+        raise ErrorTrabajo("Origen desconocido.")
+
+    def _original(self, f):
+        return abrir(self._bytes(f), Path(f["ruta"]).suffix)
+
+    def _abrir(self, f):
+        """Documento listo para ver. f: disco, boveda o trabajo (con lado original o resultado)."""
+        if f["tipo"] == "trabajo":
+            d = self._doc(f["doc"])
+            if f["lado"] == "original":
+                return self._abrir(d["fuente"])
+            if d["exportado"]:
+                return self._abrir({"tipo": "disco", "ruta": d["exportado"]})
+            k = ("r", f["doc"], self.version, d["quitar_imagenes"])
+            hacer = lambda: abrir(self._resultado(d), d["ext"])
+        else:
+            if f["tipo"] == "boveda":
+                self.bovedas.boveda(f["id"])  # falla si está cerrada
+            k = ("o", f["tipo"], f.get("id"), f["ruta"])
+            hacer = lambda: self._original(f)
+        with self.cerrojo:
+            if k not in self._cache:
+                self._cache[k] = hacer()
+                while len(self._cache) > 4:
+                    self._cache.popitem(last=False)
+            self._cache.move_to_end(k)
+            return self._cache[k]
+
+    def olvidar_boveda(self, i):
+        with self.cerrojo:
+            self._cache.clear()
+
+    # ---------- análisis ----------
+    def analizar(self, rels):
+        if self.progreso["estado"] == "analizando":
+            raise ErrorTrabajo("Ya hay un análisis en marcha.")
+        rels = set(rels)
+        elegidos = [d for d in self.seleccion["docs"] if d["rel"] in rels]
+        if not elegidos:
+            raise ErrorTrabajo("Elige al menos un documento.")
+        with self.cerrojo:
+            self._ronda += 1
+            self.version += 1
+            self._cache.clear()
+            self.valores.clear()
+            self.docs = OrderedDict((str(n), {
+                "id": str(n), "rel": d["rel"], "nombre": d["rel"].rsplit("/", 1)[-1], "ext": Path(d["rel"]).suffix, "fuente": d["fuente"],
+                "error": "", "avisos": [], "imagenes": 0, "quitar_imagenes": self.ajustes["quitar_imagenes"], "revisado": False, "exportado": ""})
+                for n, d in enumerate(elegidos))
+            self.progreso = {"estado": "analizando", "hechos": 0, "total": len(elegidos)}
+        threading.Thread(target=self._analizar, args=(self._ronda,), daemon=True).start()
+
+    def _analizar(self, ronda):
+        det, crudo = self.detector(), {}
+        docs = list(self.docs.values())
+        for d in docs:
+            if ronda != self._ronda:
+                return
+            try:
+                with self.cerrojo:  # la librería de PDF no admite uso simultáneo
+                    doc = self._original(d["fuente"])
+                    unidades = [] if doc.bloqueo else doc.unidades()
+                d["avisos"], d["imagenes"] = doc.avisos, doc.imagenes
+                if doc.bloqueo:
+                    d["error"] = doc.bloqueo
+                else:
+                    hs = [h for u in unidades for h in det.detectar(u)] + det.detectar(_separar(d["rel"]))
+                    personas = [h.texto for h in hs if h.categoria == "persona" and len(h.texto.split()) > 1]
+                    for h in hs:
+                        self._sumar(crudo, h.texto, h.categoria, h.dudoso, h.origen, d["id"])
+                    for texto, de in det.parciales(unidades, personas):
+                        self._sumar(crudo, texto, "persona", True, "parcial", d["id"], de)
+            except Exception as e:
+                d["error"] = str(e) if type(e).__module__.startswith("anonimizador") else "No se puede leer este archivo."
+            self.bovedas.usar()
+            self.progreso["hechos"] += 1
+        with self.cerrojo:
+            if ronda != self._ronda:
+                return
+            self._etiquetar(crudo)
+            self.version += 1
+            self.progreso["estado"] = "listo"
+
+    def _sumar(self, crudo, texto, categoria, dudoso, origen, doc, de=None):
+        menores = {c for c, x in self.region.categorias.items() if not x["activa"]}
+        k = clave(texto)
+        v = crudo.get(k)
+        if v is None:
+            crudo[k] = {"texto": " ".join(texto.split()), "categoria": categoria, "dudoso": dudoso, "origen": origen, "docs": {doc}, "de": de}
+        else:
+            v["docs"].add(doc)
+            if prioridad(origen, categoria in menores) < prioridad(v["origen"], v["categoria"] in menores):
+                v.update(categoria=categoria, dudoso=dudoso, origen=origen, de=de)
+
+    def _etiquetar(self, crudo):
+        activas = {c["id"]: c["activa"] for c in self.categorias()}
+        orden = sorted(crudo.items(), key=lambda x: (x[1]["de"] is not None, -len(x[1]["texto"].split())))
+        completas = []
+        for k, v in orden:
+            c, etiqueta = v["categoria"], None
+            if c == "persona":
+                partes = set(re.findall(r"\w+", k))
+                if v["de"]:
+                    etiqueta = self._etiqueta(v["de"], "persona")
+                else:
+                    cabe = {e for p, e in completas if partes < p}
+                    if len(cabe) == 1:
+                        etiqueta = cabe.pop()
+                etiqueta = etiqueta or self._etiqueta(v["texto"], c)
+                completas.append((partes, etiqueta))
+            crudo[k]["etiqueta"] = etiqueta or self._etiqueta(v["texto"], c)
+            crudo[k]["activo"] = activas.get(c, True)
+        for k, v in crudo.items():
+            self.valores[k] = v
+
+    def _etiqueta(self, texto, categoria):
+        base = self.region.categorias[categoria]["etiqueta"] if categoria in self.region.categorias else "OCULTO"
+        return self.secretos.etiqueta(texto, categoria, base)
+
+    # ---------- revisión ----------
+    def _doc(self, i):
+        if i not in self.docs:
+            raise ErrorTrabajo("Ese documento ya no está en el trabajo.")
+        return self.docs[i]
+
+    def sustituidor(self):
+        return Sustituidor([(v["texto"], v["etiqueta"]) for v in self.valores.values() if v["activo"]])
+
+    def _resultado(self, d):
+        return self._original(d["fuente"]).anonimizar(self.sustituidor(), d["quitar_imagenes"])
+
+    def trabajo(self):
+        with self.cerrojo:
+            return {"progreso": dict(self.progreso), "version": self.version, "docs": [
+                {k: d[k] for k in ("id", "rel", "nombre", "ext", "error", "avisos", "imagenes", "quitar_imagenes", "revisado", "exportado")} |
+                {"boveda": d["fuente"].get("id")} for d in self.docs.values()]}
+
+    def datos_doc(self, i):
+        self._doc(i)
+        with self.cerrojo:
+            sal = [{"clave": k, "texto": v["texto"], "categoria": self._nombre_cat(v["categoria"]), "dudoso": v["dudoso"], "activo": v["activo"],
+                    "etiqueta": v["etiqueta"], "otros": len(v["docs"]) - 1} for k, v in self.valores.items() if i in v["docs"]]
+        return sorted(sal, key=lambda x: (not x["dudoso"], x["categoria"]))
+
+    def _cambio(self, docs):
+        self.version += 1
+        for i in docs:
+            if i in self.docs and not self.docs[i]["exportado"]:
+                self.docs[i]["revisado"] = False
+
+    def cambiar_dato(self, k, activo):
+        with self.cerrojo:
+            self.valores[k]["activo"] = bool(activo)
+            self._cambio(self.valores[k]["docs"])
+
+    def anadir_dato(self, i, texto):
+        texto = " ".join(texto.split())
+        if len(texto) < 2:
+            raise ErrorTrabajo("Escribe al menos dos caracteres.")
+        with self.cerrojo:
+            k = clave(texto)
+            if k in self.valores:
+                self.valores[k]["docs"].add(i)
+                self.valores[k]["activo"] = True
+            else:
+                prueba = Sustituidor([(texto, "")])
+                if not any(prueba.buscar(t) for t in self._abrir({"tipo": "trabajo", "doc": i, "lado": "original"}).unidades()):
+                    raise ErrorTrabajo("Ese texto no aparece en este documento como palabra completa.")
+                self.valores[k] = {"texto": texto, "categoria": "manual", "dudoso": False, "origen": "mi_lista", "activo": True,
+                                   "docs": set(self.docs), "etiqueta": self._etiqueta(texto, "manual"), "de": None}
+            self._cambio(self.valores[k]["docs"])
+
+    def marcar(self, i, campo, valor):
+        with self.cerrojo:
+            d = self._doc(i)
+            if campo == "revisado":
+                if d["error"]:
+                    raise ErrorTrabajo(d["error"])
+                d["revisado"] = bool(valor)
+            elif campo == "quitar_imagenes":
+                d["quitar_imagenes"] = bool(valor)
+                self._cambio([i])
+
+    def texto_para_ia(self, i):
+        """Texto del resultado en orden de lectura, con cada etiqueta en su sitio."""
+        doc = self._abrir({"tipo": "trabajo", "doc": i, "lado": "original"})
+        s = self.sustituidor()
+        return "\n".join(s.aplicar(t) for _, t in doc.textos())
+
+    # ---------- exportar ----------
+    def exportar(self, destino):
+        destino = Path(destino)
+        if not destino.is_dir():
+            raise ErrorTrabajo("La carpeta de destino no existe. Elige otra.")
+        if es_boveda(destino) or any(es_boveda(p) for p in destino.parents):
+            raise ErrorTrabajo("El destino está dentro de una carpeta segura. Elige una carpeta normal.")
+        hechos, fallos = [], []
+        with self.cerrojo:
+            sust = self.sustituidor()
+            self.secretos.guardar()  # antes de escribir, para poder recuperar siempre
+            for d in self.docs.values():
+                if not d["revisado"] or d["exportado"] or d["error"]:
+                    continue
+                try:
+                    datos = self._resultado(d)
+                    if abrir(datos, d["ext"]).restos(sust):
+                        raise ErrorTrabajo("Han quedado datos sin quitar. No se ha guardado la copia.")
+                    p = ruta_libre(destino.joinpath(*[_nombre_limpio(x, sust) for x in PurePosixPath(d["rel"]).parts]))
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    _escribir(p, datos)
+                    if abrir(p.read_bytes(), d["ext"]).restos(sust):
+                        p.unlink()
+                        raise ErrorTrabajo("La comprobación final ha fallado. Se ha borrado la copia.")
+                    d["exportado"] = str(p)
+                    hechos.append({"doc": d["id"], "rel": p.relative_to(destino).as_posix(), "ruta": str(p)})
+                except Exception as e:
+                    propio = type(e).__module__.startswith("anonimizador")
+                    fallos.append({"nombre": d["nombre"], "error": str(e) if propio else "No se ha podido guardar la copia."})
+            quedan = any(not d["exportado"] and not d["error"] for d in self.docs.values())
+        if self.ajustes["recordar_destino"]:
+            self.ajustes.guardar(ultimo_destino=str(destino))
+        if not quedan:
+            self.bovedas.cerrar_tareas({d["fuente"].get("id") for d in self.docs.values()} - {None})
+        return {"hechos": hechos, "fallos": fallos, "quedan": quedan}
+
+    def descartar(self):
+        with self.cerrojo:
+            ids = {d["fuente"].get("id") for d in self.docs.values()} | {self.seleccion and self.seleccion["boveda"]}
+            self._ronda += 1
+            self.docs, self.seleccion = OrderedDict(), None
+            self.valores.clear()
+            self._cache.clear()
+            self.progreso = {"estado": "inactivo", "hechos": 0, "total": 0}
+        self.bovedas.cerrar_tareas(ids - {None})
+
+    # ---------- visor ----------
+    def ver(self, f):
+        d = self._abrir(f)
+        return d.vista() | {"avisos": d.avisos, "marcas": self._marcas_trabajo(f, d) if f["tipo"] == "trabajo" else []}
+
+    def pagina(self, f, n):
+        d = self._abrir(f)
+        with self.cerrojo:  # la librería de PDF no admite uso simultáneo
+            return d.imagen(int(n))
+
+    @staticmethod
+    def _marca(d, lugar, ini, fin, clase):
+        m = {"en": lugar, "ini": ini, "fin": fin, "clase": clase}
+        if hasattr(d, "rects_pct"):
+            m["rects"] = d.rects_pct(lugar, ini, fin)
+        return m
+
+    def _marcas_trabajo(self, f, d):
+        with self.cerrojo:
+            if f["lado"] == "original":
+                s = Sustituidor([(v["texto"], k) for k, v in self.valores.items()])
+                return [self._marca(d, i, a, b, "dato" if self.valores[k]["activo"] else "visible") for i, t in d.textos() for a, b, k in s.buscar(t) if k in self.valores]
+            return [self._marca(d, i, m.start(), m.end(), "etiqueta") for i, t in d.textos() for m in self._re_etiquetas().finditer(t)]
+
+    def _re_etiquetas(self, cats=None):
+        bases = {c["etiqueta"] for c in self.region.categorias.values() if cats is None or c["id"] in cats}
+        if cats is None:
+            bases.add("OCULTO")
+        return re.compile(r"\[(?:" + "|".join(sorted(map(re.escape, bases), key=len, reverse=True)) + r")_\d+\]")
+
+    def buscar(self, f, terminos=(), categorias=()):
+        """Busca palabras (sin mayúsculas ni tildes) y tipos de dato a la vez."""
+        d = self._abrir(f)
+        exp = [re.compile(r"\s+".join(map(re.escape, plegar(t).split()))) for t in terminos if t.strip()]
+        valores = []
+        if categorias:
+            det = self.detector()
+            if not hasattr(d, "_hallazgos"):
+                d._hallazgos = {(h.texto, h.categoria) for u in d.unidades() for h in det.detectar(u)}
+            valores = [re.compile(patron_valor(t)) for t, c in d._hallazgos if c in categorias]
+            if f["tipo"] == "trabajo" and f["lado"] == "original":
+                valores += [re.compile(patron_valor(v["texto"])) for v in self.valores.values() if v["categoria"] in categorias]
+        etiquetas = self._re_etiquetas(set(categorias)) if categorias else None
+        sal = []
+        with self.cerrojo:
+            for lugar, t in d.textos():
+                p, tramos = plegar(t), []
+                for e in exp + valores:
+                    tramos += [(m.start(), m.end()) for m in e.finditer(p) if m.end() > m.start()]
+                if etiquetas:
+                    tramos += [m.span() for m in etiquetas.finditer(t)]
+                fin = -1
+                for a, b in sorted(set(tramos), key=lambda x: (x[0], -x[1])):
+                    if a >= fin:
+                        sal.append(self._marca(d, lugar, a, b, "busca"))
+                        fin = b
+        return sal
+
+
+def _separar(nombre):
+    """Nombre de archivo como texto: «Nomina_Maria.pdf» → «Nomina Maria pdf», misma longitud."""
+    return re.sub(r"[_\-.]", " ", nombre.replace("/", "\n"))
+
+
+def _nombre_limpio(nombre, sust):
+    """Quita datos sensibles también del nombre del archivo o carpeta."""
+    salida, pos = [], 0
+    base, ext = (nombre[:-len(Path(nombre).suffix)], Path(nombre).suffix) if Path(nombre).suffix else (nombre, "")
+    for a, b, e in sust.buscar(_separar(base)):
+        salida += [base[pos:a], etiqueta_segura(e)]
+        pos = b
+    return "".join(salida) + base[pos:] + ext

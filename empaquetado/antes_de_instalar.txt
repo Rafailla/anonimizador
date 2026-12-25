@@ -1,0 +1,14 @@
+﻿ANTES DE EMPEZAR
+
+Anonimizador quita datos personales de PDF, Word, Excel y texto antes de dárselos a una IA. Todo se procesa en tu equipo.
+
+EL RIESGO NO ES CERO
+Ningún detector lo encuentra todo. Revisa siempre cada copia antes de compartirla.
+
+LO QUE DEBES SABER
+- Los documentos escaneados y las fotos todavía no se pueden anonimizar. La app los bloquea.
+- Tus documentos originales no se modifican.
+- Si creas una carpeta segura, guarda bien la contraseña y la clave de recuperación. Sin ellas no hay forma de entrar.
+- Haz copias de seguridad de tus carpetas seguras.
+
+La instalación es solo para tu usuario. No necesita permisos de administrador.

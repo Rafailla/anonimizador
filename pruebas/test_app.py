@@ -1,0 +1,238 @@
+import io
+import re
+import time
+import zipfile
+from pathlib import Path
+
+import muestras as m
+import pytest
+
+from anonimizador.boveda import Boveda, ClaveIncorrecta, ErrorBoveda
+from anonimizador.deteccion import Detector, Region, valida_dni, valida_iban
+from anonimizador.formatos import abrir
+from anonimizador.texto import Sustituidor
+
+CRUDOS = ["Ejemplo", "EJEMPLO", "12345678Z", "612345678", "612 345 678", "1234567 40", "Inventada", "2100 0418", "maria@"]
+
+
+def ok(r):
+    assert "error" not in r, r
+    return r["ok"]
+
+
+def analizar(api, rels=None):
+    rels = rels or [d["rel"] for d in api._servicio.seleccion["docs"]]
+    ok(api.llamar("analizar", {"rels": rels}))
+    for _ in range(300):
+        t = ok(api.llamar("trabajo"))
+        if t["progreso"]["estado"] == "listo":
+            return t
+        time.sleep(.1)
+    raise AssertionError("no termina")
+
+
+def contenido(p):
+    d = Path(p).read_bytes()
+    if p.endswith(".pdf"):
+        doc = abrir(d, ".pdf")
+        return "\n".join(t for _, t in doc.textos()) + "\n" + "\n".join(doc.doc.xref_object(x) for x in range(1, doc.doc.xref_length()))
+    z = zipfile.ZipFile(io.BytesIO(d))
+    return "\n".join(re.sub(r"</?[^>]*:?(?:t|r|rPr|b|i)(?: [^>]*)?/?>", "", z.read(n).decode("utf-8", "ignore")) + z.read(n).decode("utf-8", "ignore") for n in z.namelist())
+
+
+def test_validadores():
+    assert valida_dni("12.345.678-Z") and valida_dni("X1234567L") and not valida_dni("12345678A")
+    assert valida_iban("ES91 2100 0418 4502 0005 1332") and not valida_iban("ES92 2100 0418 4502 0005 1332")
+
+
+@pytest.mark.parametrize("texto,categoria,valor", [
+    ("NIF: 12345678-Z", "dni", "12345678-Z"), ("CUPS ES0021000000000001AB1F fin", "cups", "ES0021000000000001AB1F"),
+    ("Ref. catastral 9872023VH5797S0001WX.", "catastro", "9872023VH5797S0001WX"), ("Tel. 91 234 56 78", "telefono", "91 234 56 78"),
+    ("Vive en C/ Mayor 5, 2º A, 28013 Madrid.", "direccion", "C/ Mayor 5, 2º A, 28013 Madrid"), ("Nacida el 03/04/1990", "nacimiento", "03/04/1990"),
+    ("N.º de contrato: AB-123456", "referencia", "AB-123456"), ("D. Pedro Inventado García firma", "persona", "Pedro Inventado García"),
+    ("coche 1234 BCD", "matricula", "1234 BCD"), ("Total 1.250,50 €", "importe", "1.250,50 €"), ("el 3 de marzo de 2026", "fecha", "3 de marzo de 2026"),
+])
+def test_deteccion(texto, categoria, valor):
+    assert (valor, categoria) in {(h.texto, h.categoria) for h in Detector(Region()).detectar(texto)}
+
+
+def test_importes_no_son_telefonos():
+    hs = Detector(Region()).detectar("Base 612.345,67 y total 912.345,00 €. Líquido a percibir")
+    assert not {"telefono", "persona"} & {h.categoria for h in hs}
+
+
+def test_flujo_completo(api, papeles, tmp_path):
+    originales = {p: p.read_bytes() for p in papeles.rglob("*") if p.is_file()}
+    api._dialogos.sig = [str(papeles)]
+    s = ok(api.llamar("elegir_carpeta"))
+    assert len(s["docs"]) == 4 and s["saltados"] == 1
+    t = analizar(api)
+    por = {d["nombre"]: d for d in t["docs"]}
+    assert "escaneado" in por["Escaneo.pdf"]["error"]
+    pdf = por["Nomina_Maria_Ejemplo_Ruiz.pdf"]["id"]
+    # la misma persona tiene la misma etiqueta en todos los documentos
+    etiquetas = {v["etiqueta"] for d in t["docs"] for v in ok(api.llamar("datos_doc", {"doc": d["id"]})) if "jemplo" in v["texto"].lower() and v["categoria"] == "Nombre"}
+    assert etiquetas == {"[PERSONA_1]"}
+    destino = tmp_path / "Para la IA"
+    destino.mkdir()
+    assert ok(api.llamar("exportar", {"destino": str(destino)}))["hechos"] == []  # nada sin revisar
+    assert "error" in api.llamar("marcar", {"doc": por["Escaneo.pdf"]["id"], "campo": "revisado", "valor": True})
+    ok(api.llamar("marcar", {"doc": pdf, "campo": "revisado", "valor": True}))
+    ok(api.llamar("anadir_dato", {"doc": pdf, "texto": "noviembre de 2026"}))
+    assert not next(d for d in ok(api.llamar("trabajo"))["docs"] if d["id"] == pdf)["revisado"]  # un cambio obliga a revisar
+    assert "error" in api.llamar("anadir_dato", {"doc": pdf, "texto": "no aparece"})
+    for d in t["docs"]:
+        if not d["error"]:
+            ok(api.llamar("marcar", {"doc": d["id"], "campo": "revisado", "valor": True}))
+    r = ok(api.llamar("exportar", {"destino": str(destino)}))
+    assert not r["fallos"] and not r["quedan"]
+    assert {x["rel"] for x in r["hechos"]} == {"Papeles/Nóminas/2026/Nomina_PERSONA_1.pdf", "Papeles/Contratos/Contrato.docx", "Papeles/Gastos.xlsx"}
+    for x in r["hechos"]:
+        c = contenido(x["ruta"])
+        for crudo in CRUDOS:
+            assert crudo not in c, (x["rel"], crudo)
+        if x["rel"].endswith(".pdf"):
+            assert "Noviembre" not in c and not abrir(Path(x["ruta"]).read_bytes(), ".pdf").imagenes
+    assert originales == {p: p.read_bytes() for p in papeles.rglob("*") if p.is_file()}
+    # recuperar, también con el formato que añade una IA
+    r = ok(api.llamar("restaurar", {"texto": r"Hola, **\[PERSONA\_1\]**: tu [DNI_1] y [ dni_1 ] y [PERSONA_99]"}))
+    assert r["texto"].upper().startswith("HOLA, **MARÍA EJEMPLO RUIZ**: TU 12345678Z Y 12345678Z") and r["faltan"] == ["[PERSONA_99]"]
+    crudo = (tmp_path / "datos" / "equivalencias.bin").read_bytes()
+    assert b"12345678Z" not in crudo and "Ejemplo".encode() not in crudo
+    # segunda exportación: no sobrescribe
+    api._dialogos.sig = [str(papeles)]
+    ok(api.llamar("elegir_carpeta"))
+    t = analizar(api, ["Papeles/Gastos.xlsx"])
+    ok(api.llamar("marcar", {"doc": "0", "campo": "revisado", "valor": True}))
+    assert ok(api.llamar("exportar", {"destino": str(destino)}))["hechos"][0]["rel"] == "Papeles/Gastos (2).xlsx"
+
+
+def test_buscador(api, papeles):
+    api._dialogos.sig = [str(papeles)]
+    ok(api.llamar("elegir_carpeta"))
+    t = analizar(api)
+    i = next(d["id"] for d in t["docs"] if d["ext"] == ".pdf" and not d["error"])
+    o, r = ({"tipo": "trabajo", "doc": i, "lado": x} for x in ("original", "resultado"))
+    b = lambda f, t=(), c=(): ok(api.llamar("buscar", {"fuente": f, "terminos": list(t), "categorias": list(c)}))
+    assert len(b(o, ["LIQUIDO"])) == 1 and b(o, ["líquido"])[0]["rects"]      # sin mayúsculas ni tildes
+    assert len(b(o, c=["dni"])) == 1 and len(b(o, c=["dni", "iban"])) == 2
+    assert len(b(o, ["periodo"], ["dni"])) == 2                               # palabra y tipo a la vez
+    assert b(r, ["12345678Z"]) == [] and len(b(r, c=["dni"])) == 1            # en el resultado, la etiqueta
+    assert ok(api.llamar("pagina", {"fuente": r, "n": 0})).startswith("data:image/png")
+    suelto = {"tipo": "disco", "ruta": str(papeles / "Contratos" / "Contrato.docx")}
+    assert len(b(suelto, c=["persona"])) >= 2 and ok(api.llamar("ver", {"fuente": suelto}))["secciones"]
+    assert "[DNI_1]" in ok(api.llamar("texto_para_ia", {"doc": i}))
+
+
+def test_varias_carpetas_seguras(api, papeles, tmp_path):
+    ids = [ok(api.llamar("boveda_crear", {"donde": str(tmp_path), "nombre": n, "clave": "una clave larga"})) for n in ("Casa", "Trabajo")]
+    casa, trabajo = ids[0]["id"], ids[1]["id"]
+    api._bovedas.importar(casa, [str(papeles)])
+    assert [x["abierta"] for x in ok(api.llamar("estado"))["bovedas"]] == [True, True]
+    f = {"tipo": "boveda", "id": casa, "ruta": "Papeles/Gastos.xlsx"}
+    ok(api.llamar("ver", {"fuente": f}))
+    ok(api.llamar("boveda_cerrar_todas"))
+    assert "cerrada" in api.llamar("ver", {"fuente": f})["error"]  # tampoco queda en memoria
+    assert "error" in api.llamar("elegir_boveda", {"id": casa})
+    assert "no es correcta" in api.llamar("boveda_abrir", {"id": casa, "clave": "mala"})["error"]
+    ok(api.llamar("boveda_abrir", {"id": casa, "clave": "una clave larga", "tarea": True}))
+    s = ok(api.llamar("elegir_boveda", {"id": casa, "rutas": ["Papeles/Contratos"]}))
+    assert [d["rel"] for d in s["docs"]] == ["Casa/Papeles/Contratos/Contrato.docx"]
+    analizar(api)
+    ok(api.llamar("marcar", {"doc": "0", "campo": "revisado", "valor": True}))
+    assert "error" in api.llamar("exportar", {"destino": str(tmp_path / "Casa")})  # nunca dentro de una segura
+    d = tmp_path / "salida"
+    d.mkdir()
+    ok(api.llamar("exportar", {"destino": str(d)}))
+    assert (d / "Casa/Papeles/Contratos/Contrato.docx").exists()
+    assert not ok(api.llamar("estado"))["bovedas"][0]["abierta"]  # se cierra al terminar
+    ok(api.llamar("boveda_recuperar", {"id": casa, "recuperacion": ids[0]["recuperacion"].lower(), "nueva": "clave nueva 123"}))
+    with pytest.raises(ClaveIncorrecta):
+        Boveda.abrir(tmp_path / "Casa", "una clave larga")
+    assert "error" in api.llamar("boveda_recuperar", {"id": trabajo, "recuperacion": ids[0]["recuperacion"], "nueva": "clave nueva 123"})
+
+
+def test_cierre_automatico(api, tmp_path):
+    i = ok(api.llamar("boveda_crear", {"donde": str(tmp_path), "nombre": "X", "clave": "una clave larga"}))["id"]
+    g = api._bovedas
+    g.revisar()
+    assert i in g.abiertas
+    g.abiertas[i]["uso"] -= 16 * 60
+    g.ajustes["cierre_minutos"] = 0
+    g.revisar(bloqueado=True)
+    assert i in g.abiertas  # «Nunca»
+    g.ajustes["cierre_minutos"] = 15
+    g.revisar()
+    assert i not in g.abiertas
+
+
+def test_convertir(api, papeles):
+    antes = {p.relative_to(papeles).as_posix(): p.read_bytes() for p in papeles.rglob("*") if p.is_file()}
+    i = ok(api.llamar("convertir", {"origen": str(papeles), "clave": "una clave larga"}))["id"]
+    while ok(api.llamar("conversion", {"id": i}))["estado"] == "en curso":
+        time.sleep(.05)
+    assert ok(api.llamar("conversion", {"id": i}))["estado"] == "lista"
+    b = Boveda.abrir(papeles.parent / "Papeles (segura)", "una clave larga")
+    assert {r: b.leer(r) for r in b.recorrer()} == antes
+    (papeles / "nuevo.txt").write_text("x")
+    assert "ha cambiado" in api.llamar("borrar_original", {"id": i})["error"] and papeles.exists()
+    (papeles / "nuevo.txt").unlink()
+    ok(api.llamar("borrar_original", {"id": i}))
+    assert not papeles.exists()
+
+
+def test_boveda_danada(tmp_path):
+    b, _ = Boveda.crear(tmp_path / "b", "una clave larga")
+    b.escribir("a.txt", b"x" * 70000)
+    nodo, _ = b._archivo("a.txt")
+    d = bytearray(nodo.read_bytes())
+    d[40000] ^= 1
+    nodo.write_bytes(d)
+    with pytest.raises(ErrorBoveda):
+        b.leer("a.txt")
+    with pytest.raises(ErrorBoveda):
+        b.leer("../a.txt")
+
+
+def test_errores_claros():
+    for datos, ext in [(b"nada", ".pdf"), (b"nada", ".docx"), (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"0" * 99, ".xlsx")]:
+        with pytest.raises(Exception) as e:
+            abrir(datos, ext)
+        assert type(e.value).__name__ == "ErrorFormato"
+
+
+def test_pdf_girado():
+    import pymupdf
+    d = pymupdf.open(stream=m.nomina())
+    d[0].set_rotation(90)
+    s = Sustituidor([("12345678Z", "[DNI_1]")])
+    r = abrir(abrir(d.tobytes(), ".pdf").anonimizar(s), ".pdf")
+    assert not r.restos(s) and "[DNI_1]" in r.textos()[0][1] and "Periodo" in r.textos()[0][1]
+
+
+def test_empresa_no_es_persona():
+    hs = Detector(Region()).detectar("Empresa\nTalleres Ficticios, S. L.\nDNI")
+    assert [(h.texto, h.categoria) for h in hs] == [("Talleres Ficticios, S. L.", "empresa")]
+
+
+def test_proteger_de_la_ia(api, tmp_path, monkeypatch):
+    import json
+
+    from anonimizador import aviso_ia
+    f = tmp_path / ".claude" / "settings.json"
+    monkeypatch.setattr(aviso_ia, "ruta_ajustes", lambda: f)
+    assert "error" in api.llamar("bloquear_claude_code")
+    ok(api.llamar("boveda_crear", {"donde": str(tmp_path), "nombre": "Casa (vieja)", "clave": "una clave larga"}))
+    f.parent.mkdir()
+    f.write_text(json.dumps({"model": "x", "permissions": {"allow": ["Bash(ls)"], "deny": ["Read(./.env)"]}}))
+    x = ok(api.llamar("aviso_ia"))
+    assert str((tmp_path / "Casa (vieja)").resolve()) in x["instrucciones"] and len(x["faltan"]) == 2
+    assert ok(api.llamar("bloquear_claude_code")) == 2 and ok(api.llamar("bloquear_claude_code")) == 0
+    d = json.loads(f.read_text())
+    assert d["model"] == "x" and d["permissions"]["allow"] == ["Bash(ls)"] and d["permissions"]["deny"][0] == "Read(./.env)"
+    assert d["permissions"]["deny"][1].startswith("Read(//") and d["permissions"]["deny"][1].endswith("/Casa ?vieja?/**)")
+    ok(api.llamar("desbloquear_claude_code"))
+    assert json.loads(f.read_text())["permissions"]["deny"] == ["Read(./.env)"]
+    f.write_text("{ roto")
+    assert "error" in api.llamar("bloquear_claude_code") and f.read_text() == "{ roto"
+    assert aviso_ia.reglas([{"ruta": "C:\\Users\\ana\\Casa"}])[0] == "Read(//c/Users/ana/Casa/**)"
