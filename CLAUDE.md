@@ -6,7 +6,8 @@ App de escritorio (Windows y Mac) que anonimiza documentos en local. Python 3.12
 - `anonimizador/config/regiones/`: `es.json` (España) y `ad.json` (Andorra, hereda de `es`). Otro país = otro archivo. Nada regional en el código.
 - `deteccion.py`: reglas > instituciones > contexto > modelo spaCy > nombres de pila. Un nombre necesita indicios (listas y vectores del modelo); lo dudoso se enseña sin marcar. `texto.py`: comparación y sustitución.
 - `formatos/`: `pdf.py`, `ooxml.py` (Word y Excel editando el XML), `plano.py`. Misma interfaz, descrita en `__init__.py`.
-- `boveda.py`: formato Cryptomator 8. `bovedas.py`: varias carpetas, cierre automático, convertir.
+- `boveda.py`: formato Cryptomator 8. `bovedas.py`: varias carpetas, cierre automático, convertir, explorador (mover = copiar, comprobar y borrar).
+- Las carpetas seguras guardan solo originales. Las copias anónimas van siempre a una carpeta normal (`copias` de cada una).
 - `trabajo.py`: selección, análisis, revisión, exportación, visor y buscador. `almacen.py`: ajustes y equivalencias cifradas.
 - `aviso_ia.py`: instrucciones para la IA y bloqueo en `~/.claude/settings.json`.
 - `api.py`: única puerta desde la interfaz (`llamar` → `m_*`). `ui/`: interfaz.

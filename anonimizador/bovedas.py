@@ -32,7 +32,8 @@ class GestorBovedas:
     def lista(self):
         with self.cerrojo:
             return [{"id": b["id"], "nombre": b["nombre"], "ruta": b["ruta"], "abierta": b["id"] in self.abiertas,
-                     "existe": es_boveda(b["ruta"]), "nube": en_la_nube(b["ruta"])} for b in self.ajustes["bovedas"]]
+                     "existe": es_boveda(b["ruta"]), "nube": en_la_nube(b["ruta"]),
+                     "copias": b.get("copias", ""), "copias_existe": Path(b["copias"]).is_dir() if b.get("copias") else False} for b in self.ajustes["bovedas"]]
 
     def _info(self, i):
         for b in self.ajustes["bovedas"]:
@@ -54,6 +55,13 @@ class GestorBovedas:
             raise ErrorBoveda("Esa carpeta no es una carpeta segura.")
         return self._registrar(ruta)
 
+    def poner_copias(self, i, carpeta):
+        """Carpeta normal donde se guardan las copias anónimas de esta carpeta segura. Vacío = preguntar."""
+        self._info(i)
+        if carpeta and (es_boveda(carpeta) or any(es_boveda(p) for p in Path(carpeta).parents)):
+            raise ErrorBoveda("Esa carpeta es segura o está dentro de una. Elige una carpeta normal: la IA no puede leer las cifradas.")
+        self.ajustes.guardar(bovedas=[b | {"copias": carpeta} if b["id"] == i else b for b in self.ajustes["bovedas"]])
+
     def quitar(self, i):
         self.cerrar(i)
         self.ajustes.guardar(bovedas=[b for b in self.ajustes["bovedas"] if b["id"] != i])
@@ -64,9 +72,7 @@ class GestorBovedas:
             self.abiertas[i] = {"boveda": b, "uso": time.monotonic(), "tarea": tarea}
 
     def crear(self, donde, nombre, clave):
-        nombre = nombre.strip()
-        if not nombre or any(c in '<>:"/\\|?*' for c in nombre) or nombre.strip(".") == "":
-            raise ErrorBoveda("Escribe un nombre sin los símbolos < > : \" / \\ | ? *")
+        nombre = _nombre_valido(nombre)
         if es_boveda(donde):
             raise ErrorBoveda("No se puede crear una carpeta segura dentro de otra.")
         b, rec = Boveda.crear(Path(donde) / nombre, clave)
@@ -148,6 +154,10 @@ class GestorBovedas:
     def importar(self, i, rutas, destino=""):
         b, n = self.boveda(i), 0
         for r in map(Path, rutas):
+            if r.is_dir():  # también las carpetas vacías
+                for d, subs, _ in os.walk(r):
+                    subs[:] = [s for s in subs if not (Path(d) / s).is_symlink()]
+                    b.crear_carpeta(f"{destino}/{r.name}/{Path(d).relative_to(r).as_posix()}".removesuffix("/."))
             lista = [(p, f"{r.name}/{p.relative_to(r).as_posix()}") for p in _archivos(r)] if r.is_dir() else [(r, r.name)]
             for p, rel in lista:
                 datos = p.read_bytes()
@@ -169,6 +179,76 @@ class GestorBovedas:
                 p.write_bytes(b.leer(a))
                 n += 1
         return n
+
+    # ---------- explorador ----------
+    def carpetas(self, i):
+        """Rutas de todas las carpetas, con subcarpetas."""
+        b = self.boveda(i)
+
+        def bajar(ruta):
+            for nombre, tipo, _ in b.listar(ruta):
+                if tipo == "carpeta":
+                    r = f"{ruta}/{nombre}".strip("/")
+                    yield r
+                    yield from bajar(r)
+        return list(bajar(""))
+
+    def crear_carpeta(self, i, ruta, nombre):
+        b, nombre = self.boveda(i), _nombre_valido(nombre)
+        destino = f"{ruta}/{nombre}".strip("/")
+        if b.existe(destino):
+            raise ErrorBoveda(f"Ya existe «{nombre}» en esta carpeta.")
+        b.crear_carpeta(destino)
+        return nombre
+
+    def renombrar(self, i, ruta, nombre):
+        nombre = _nombre_valido(nombre)
+        padre, _, actual = ruta.rpartition("/")
+        if nombre != actual:
+            self._trasladar(self.boveda(i), ruta, f"{padre}/{nombre}".strip("/"))
+        return nombre
+
+    def mover(self, i, rutas, destino):
+        b = self.boveda(i)
+        pares = [(r, f"{destino}/{r.rsplit('/', 1)[-1]}".strip("/")) for r in rutas]
+        for r, d in pares:  # se comprueba todo antes de mover nada
+            self._comprobar_traslado(b, r, d)
+        for r, d in pares:
+            self._trasladar(b, r, d)
+        return len(pares)
+
+    @staticmethod
+    def _comprobar_traslado(b, origen, destino):
+        if not origen or not b.existe(origen):
+            raise ErrorBoveda("No encuentro ese elemento. Vuelve a abrir la carpeta.")
+        if f"{destino}/".startswith(f"{origen}/"):
+            raise ErrorBoveda("Una carpeta no se puede mover dentro de sí misma.")
+        if b.existe(destino):
+            raise ErrorBoveda(f"Ya existe «{destino.rsplit('/', 1)[-1]}» en esa carpeta. No se ha movido nada.")
+
+    def _trasladar(self, b, origen, destino):
+        """Copia, comprueba y solo entonces borra. Si algo falla, el original sigue en su sitio."""
+        self._comprobar_traslado(b, origen, destino)
+        padre, _, nombre = origen.rpartition("/")
+        es_carpeta = any(n == nombre and t == "carpeta" for n, t, _ in b.listar(padre))
+        try:
+            if es_carpeta:
+                self._copiar_carpeta(b, origen, destino)
+            else:
+                _copiar(b, origen, destino)
+        except Exception:
+            if b.existe(destino):
+                b.borrar(destino)
+            raise
+        b.borrar(origen)
+
+    def _copiar_carpeta(self, b, origen, destino):
+        hijos = b.listar(origen)
+        if len({n for n, _, _ in hijos}) != sum(p.name != "dirid.c9r" for p in b._dir(b._id_de(origen)).iterdir()):
+            raise ErrorBoveda("Dentro hay copias repetidas por la nube, o archivos sin sincronizar. No se ha movido nada.")
+        b.crear_carpeta(destino)
+        for nombre, tipo, _ in hijos:
+            (self._copiar_carpeta if tipo == "carpeta" else _copiar)(b, f"{origen}/{nombre}", f"{destino}/{nombre}")
 
     # ---------- convertir una carpeta normal ----------
     def convertir(self, origen, clave):
@@ -229,6 +309,22 @@ class GestorBovedas:
                 raise ErrorBoveda(f"{p.name} ha cambiado desde la copia. No se ha borrado nada.")
         shutil.rmtree(origen)
         c["estado"] = "original borrado"
+
+
+def _nombre_valido(nombre):
+    nombre = nombre.strip()
+    if not nombre.strip(".") or any(c in '<>:"/\\|?*' or ord(c) < 32 for c in nombre):
+        raise ErrorBoveda("Escribe un nombre sin los símbolos < > : \" / \\ | ? *")
+    if nombre.endswith("."):
+        raise ErrorBoveda("El nombre no puede acabar en punto.")
+    return nombre
+
+
+def _copiar(b, origen, destino):
+    datos = b.leer(origen)
+    b.escribir(destino, datos)
+    if _huella(b.leer(destino)) != _huella(datos):
+        raise ErrorBoveda("No se ha podido comprobar la copia. El original sigue en su sitio.")
 
 
 def _archivos(carpeta):

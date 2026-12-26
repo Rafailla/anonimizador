@@ -299,3 +299,88 @@ def test_palabras_del_pdf(api, papeles):
     analizar(api)
     ps = ok(api.llamar("palabras", {"fuente": {"tipo": "trabajo", "doc": "0", "lado": "original"}, "n": 0}))
     assert "12345678Z" in [p[0] for p in ps] and all(0 <= x <= 100 for p in ps for x in p[1:])
+
+
+def test_explorador(api, tmp_path):
+    i = ok(api.llamar("boveda_crear", {"donde": str(tmp_path), "nombre": "S", "clave": "una clave larga"}))["id"]
+    g, b = api._bovedas, api._bovedas.boveda(i)
+    nueva = lambda ruta, nombre: api.llamar("boveda_crear_carpeta", {"id": i, "ruta": ruta, "nombre": nombre})
+    mover = lambda rutas, destino: api.llamar("boveda_mover", {"id": i, "rutas": rutas, "destino": destino})
+    assert ok(nueva("", " Médico ")) == "Médico"
+    ok(nueva("Médico", "2026"))
+    ok(nueva("", "Largo " + "x" * 110))  # nombre cifrado que pasa del límite
+    assert "Ya existe" in nueva("", "Médico")["error"]
+    for malo in ("", "a/b", "..", "fin."):
+        assert "error" in nueva("", malo)
+    b.escribir("Médico/2026/a.txt", b"uno" * 20000)
+    b.escribir("suelto.txt", b"dos")
+    # mover varios, con subcarpetas vacías
+    ok(nueva("Médico/2026", "Vacía"))
+    largo = "Largo " + "x" * 110
+    assert ok(mover(["Médico", "suelto.txt"], largo)) == 2
+    assert b.leer(f"{largo}/Médico/2026/a.txt") == b"uno" * 20000 and b.leer(f"{largo}/suelto.txt") == b"dos"
+    assert sorted(ok(api.llamar("boveda_carpetas", {"id": i}))) == sorted([largo, f"{largo}/Médico", f"{largo}/Médico/2026", f"{largo}/Médico/2026/Vacía"])
+    assert "sí misma" in mover([largo], f"{largo}/Médico")["error"]
+    b.escribir("suelto.txt", b"tres")
+    assert "Ya existe" in mover(["suelto.txt"], largo)["error"] and b.leer("suelto.txt") == b"tres"
+    # cambiar nombre, también solo mayúsculas
+    ren = lambda ruta, nombre: api.llamar("boveda_renombrar", {"id": i, "ruta": ruta, "nombre": nombre})
+    assert ok(ren("suelto.txt", "Suelto.txt")) == "Suelto.txt" and not b.existe("suelto.txt")
+    ok(ren(largo, "Corto"))
+    assert b.leer("Corto/Médico/2026/a.txt") == b"uno" * 20000
+    # se vuelve a abrir desde cero y no quedan restos cifrados sueltos
+    b2 = Boveda.abrir(tmp_path / "S", "una clave larga")
+    assert sorted(b2.recorrer()) == ["Corto/Médico/2026/a.txt", "Corto/suelto.txt", "Suelto.txt"]
+    assert sum(1 for _ in (tmp_path / "S" / "d").glob("*/*")) == 5
+    ok(api.llamar("boveda_borrar", {"id": i, "rutas": ["Corto", "Suelto.txt"]}))
+    assert b.listar() == []
+
+
+def test_mover_no_pierde_nada(api, tmp_path):
+    i = ok(api.llamar("boveda_crear", {"donde": str(tmp_path), "nombre": "S", "clave": "una clave larga"}))["id"]
+    b = api._bovedas.boveda(i)
+    b.escribir("A/bien.txt", b"1")
+    b.escribir("A/mal.txt", b"x" * 5000)
+    nodo, _ = b._archivo("A/mal.txt")
+    sano = nodo.read_bytes()
+    nodo.write_bytes(sano[:-3] + b"abc")
+    ren = lambda: api.llamar("boveda_renombrar", {"id": i, "ruta": "A", "nombre": "B"})
+    assert "dañado" in ren()["error"] and [x[0] for x in b.listar()] == ["A"] and b.leer("A/bien.txt") == b"1"
+    nodo.write_bytes(sano)
+    ajeno = nodo.with_name(nodo.stem + " (copia de OneDrive).c9r")
+    ajeno.write_bytes(sano)
+    assert "sincronizar" in ren()["error"] and ajeno.exists() and [x[0] for x in b.listar()] == ["A"]
+    ajeno.unlink()
+    ok(ren())
+    # un documento en revisión no se mueve ni se borra
+    b.escribir("B/carta.txt", "Escribe Laura Gómez Prieto.".encode())
+    ok(api.llamar("elegir_boveda", {"id": i, "rutas": ["B/carta.txt"]}))
+    analizar(api)
+    assert "en revisión" in ren_b(api, i)["error"] and "en revisión" in api.llamar("boveda_borrar", {"id": i, "rutas": ["B"]})["error"]
+    # añadir una carpeta vacía también la crea
+    (tmp_path / "Vacía" / "Dentro").mkdir(parents=True)
+    api._bovedas.importar(i, [str(tmp_path / "Vacía")], "B")
+    assert "B/Vacía/Dentro" in api._bovedas.carpetas(i)
+
+
+def test_carpeta_de_copias(api, tmp_path, monkeypatch):
+    i = ok(api.llamar("boveda_crear", {"donde": str(tmp_path), "nombre": "S", "clave": "una clave larga"}))["id"]
+    (tmp_path / "Copias").mkdir()
+    (tmp_path / "S" / "dentro").mkdir()
+    api._dialogos.sig = [str(tmp_path / "S" / "dentro"), str(tmp_path / "Copias")]
+    assert "carpeta normal" in api.llamar("boveda_copias", {"id": i})["error"]
+    assert ok(api.llamar("boveda_copias", {"id": i}))
+    b = ok(api.llamar("estado"))["bovedas"][0]
+    assert b["copias"] == str(tmp_path / "Copias") and b["copias_existe"]
+    abiertas = []
+    monkeypatch.setattr("os.startfile", abiertas.append, raising=False)
+    monkeypatch.setattr("subprocess.Popen", lambda x: abiertas.append(x[-1]))
+    ok(api.llamar("boveda_abrir_copias", {"id": i}))
+    assert str(abiertas[0]) == str(tmp_path / "Copias")
+    ok(api.llamar("boveda_copias", {"id": i, "quitar": True}))
+    assert "No encuentro" in api.llamar("boveda_abrir_copias", {"id": i})["error"]
+    assert ok(api.llamar("estado"))["bovedas"][0]["copias"] == ""
+
+
+def ren_b(api, i):
+    return api.llamar("boveda_mover", {"id": i, "rutas": ["B/carta.txt"], "destino": ""})

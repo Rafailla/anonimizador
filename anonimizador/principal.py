@@ -88,7 +88,13 @@ def main():
 
     def soltar(e):
         rutas = [f.get("pywebviewFullPath") for f in e.get("dataTransfer", {}).get("files", [])]
-        r = api._servicio_soltar([x for x in rutas if x])
+        rutas = [x for x in rutas if x]
+        if not rutas:
+            return  # arrastre dentro de la propia app
+        destino = v.evaluate_js("window.dondeSoltar()")
+        if destino:
+            return v.evaluate_js("window.alImportar(" + json.dumps(api._importar_soltados(destino, rutas)) + ")")
+        r = api._servicio_soltar(rutas)
         v.evaluate_js("window.alSoltar(" + json.dumps(r) + ")")
 
     def cargada():

@@ -38,6 +38,13 @@ class Servicio:
     def _nombre_cat(self, c):
         return {"mi_lista": "Mi lista", "manual": "Añadido por ti"}.get(c) or self.region.categorias.get(c, {}).get("nombre", "Otro")
 
+    def comprobar_libre(self, i, rutas):
+        """Un documento de la revisión sin guardar no se puede mover ni borrar."""
+        for d in self.docs.values():
+            f = d["fuente"]
+            if not d["exportado"] and not d["error"] and f.get("id") == i and any(f"{f['ruta']}/".startswith(f"{r}/") for r in rutas):
+                raise ErrorTrabajo("Hay un documento de esa selección en revisión. Guárdalo o empieza de nuevo antes de cambiarlo.")
+
     def cambiar_pais(self, codigo):
         if codigo not in {p["id"] for p in paises()}:
             raise ErrorTrabajo("Ese país no está disponible.")
@@ -104,7 +111,7 @@ class Servicio:
     def ver_seleccion(self):
         s = self.seleccion
         return s and {"titulo": s["titulo"], "saltados": s["saltados"], "boveda": s["boveda"],
-                      "docs": [{"rel": d["rel"], "fuente": d["fuente"]} for d in s["docs"]]}
+                      "boveda": s["boveda"], "docs": [{"rel": d["rel"], "fuente": d["fuente"]} for d in s["docs"]]}
 
     # ---------- lectura con memoria corta ----------
     def _bytes(self, f):

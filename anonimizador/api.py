@@ -1,5 +1,6 @@
 """Puente entre la interfaz y el programa. Solo se puede llamar a los métodos m_*."""
 import logging
+import os
 import subprocess
 import sys
 import webbrowser
@@ -7,7 +8,7 @@ from pathlib import Path
 
 from . import VERSION, aviso_ia
 from .almacen import TIEMPOS, Ajustes, Secretos
-from .boveda import CONFIG
+from .boveda import CONFIG, ErrorBoveda
 from .bovedas import GestorBovedas, buscar_cryptomator
 from .deteccion import paises
 from .formatos import EXTENSIONES
@@ -108,6 +109,12 @@ class Api:
             return {"ok": self._elegido(rutas)}
         except Exception as e:
             return {"error": str(e) if type(e).__module__.startswith("anonimizador") else "No se ha podido leer lo que has soltado."}
+
+    def _importar_soltados(self, destino, rutas):
+        try:
+            return {"n": self._bovedas.importar(destino["id"], rutas, destino["ruta"])}
+        except Exception as e:
+            return {"error": str(e) if type(e).__name__.startswith("Error") else "No se han podido añadir todos los archivos."}
 
     def m_seleccion(self):
         return self._servicio.ver_seleccion()
@@ -220,8 +227,39 @@ class Api:
         r = self._dialogos.carpeta("Guardar una copia sin cifrar en")
         return self._bovedas.extraer(id, rutas, r) if r else None
 
-    def m_boveda_borrar(self, id, ruta):
-        self._bovedas.boveda(id).borrar(ruta)
+    def m_boveda_copias(self, id, quitar=False):
+        r = "" if quitar else self._dialogos.carpeta("Guardar las copias anónimas en", self._bovedas._info(id).get("copias", ""))
+        if r or quitar:
+            self._bovedas.poner_copias(id, r)
+        return bool(r or quitar)
+
+    def m_boveda_abrir_copias(self, id):
+        p = Path(self._bovedas._info(id).get("copias") or ".")
+        if not p.is_absolute() or not p.is_dir():
+            raise ErrorBoveda("No encuentro la carpeta de copias. Elige otra.")
+        if sys.platform == "win32":
+            os.startfile(p)
+        else:
+            subprocess.Popen(["open", str(p)])
+
+    def m_boveda_carpetas(self, id):
+        return self._bovedas.carpetas(id)
+
+    def m_boveda_crear_carpeta(self, id, ruta, nombre):
+        return self._bovedas.crear_carpeta(id, ruta, nombre)
+
+    def m_boveda_renombrar(self, id, ruta, nombre):
+        self._servicio.comprobar_libre(id, [ruta])
+        return self._bovedas.renombrar(id, ruta, nombre)
+
+    def m_boveda_mover(self, id, rutas, destino):
+        self._servicio.comprobar_libre(id, rutas)
+        return self._bovedas.mover(id, rutas, destino)
+
+    def m_boveda_borrar(self, id, rutas):
+        self._servicio.comprobar_libre(id, rutas)
+        for r in rutas:
+            self._bovedas.boveda(id).borrar(r)
 
     def m_convertir(self, origen, clave):
         i, rec = self._bovedas.convertir(origen, clave)
