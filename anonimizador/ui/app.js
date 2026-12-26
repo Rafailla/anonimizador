@@ -73,7 +73,7 @@ async function pedirClave(b, tarea = false) {
 }
 
 /* ---------- navegación ---------- */
-const MENU = [["anonimizar", "Anonimizar", "doc"], ["visor", "Ver documentos", "ojo"], ["carpetas", "Carpetas seguras", "candado"], ["recuperar", "Recuperar datos", "volver"], ["ia", "Proteger de la IA", "escudo"], ["ajustes", "Ajustes", "ajustes"]];
+const MENU = [["anonimizar", "Anonimizar", "doc"], ["visor", "Ver documentos", "ojo"], ["carpetas", "Carpetas seguras", "candado"], ["recuperar", "Volver a poner los datos", "volver"], ["ia", "Proteger de la IA", "escudo"], ["ajustes", "Ajustes", "ajustes"]];
 function lateral() {
   const act = { revision: "anonimizar", hecho: "anonimizar", explorar: "carpetas" }[E.vista] || E.vista, ab = E.bovedas.filter((b) => b.abierta);
   $("#lateral").replaceChildren(h("p", { class: "marca" }, "Anonimizador"),
@@ -104,6 +104,13 @@ async function cerrarBoveda(b) { await api("boveda_cerrar", { id: b.id }); await
 const cab = (t, sub, ...acc) => h("div", { class: "cab" }, h("div", {}, h("h1", {}, t), sub && h("p", { class: "mu rompe", style: "margin-top:6px" }, sub)), h("div", { class: "fila" }, acc));
 
 /* ---------- anonimizar ---------- */
+function elegirPais(id) {
+  const s = h("select", { id, class: "fld", onchange: con(async () => {
+    try { const r = await api("cambiar_pais", { pais: s.value }); E.ajustes = r.ajustes; E.ini.categorias = r.categorias; } catch (e) { s.value = E.ajustes.region; throw e; }
+    if (E.vista === "ajustes") { await ir("ajustes", false); $("#" + id)?.focus(); }
+  }) }, E.ini.paises.map((p) => h("option", { value: p.id }, p.nombre)));
+  s.value = E.ajustes.region; return s;
+}
 function usarSeleccion(s, todo = true) {
   if (!s) return;
   E.sel = s; E.trabajo = null; E.hechos = null; E.cerradas = new Set(); E.marcados = new Set(todo ? s.docs.map((d) => d.rel) : []);
@@ -164,7 +171,7 @@ PINTA.anonimizar = () => {
     h("section", { class: "card", "aria-label": "Documentos encontrados" }, h("div", { class: "row" }, h("div", { class: "rompe" }, h("h2", {}, E.sel.titulo), h("p", { class: "mu", id: "cuantos", role: "status" })),
       h("label", { class: "op" }, h("input", { type: "checkbox", checked: E.ajustes.subcarpetas, onchange: con(async (e) => { E.ajustes = await api("guardar_ajustes", { cambios: { subcarpetas: e.target.checked } }); pintarArbol(); }) }), "Incluir subcarpetas")),
       E.sel.docs.length ? h("ul", { id: "arbol", class: "arbol" }) : h("p", { class: "pad mu" }, "Aquí no hay documentos compatibles.")),
-    E.sel.docs.length > 0 && h("div", { class: "fila", style: "justify-content:flex-end" }, btn("Quitar selección", con(empezarDeNuevo)), btn("Buscar datos sensibles", con(analizar), "pri", { id: "buscarDatos" }))]];
+    E.sel.docs.length > 0 && h("div", { class: "fila", style: "justify-content:flex-end" }, h("label", { for: "pais" }, "Documentos de"), elegirPais("pais"), btn("Quitar selección", con(empezarDeNuevo)), btn("Buscar datos sensibles", con(analizar), "pri", { id: "buscarDatos" }))]];
 };
 PINTA.anonimizar.luego = async () => { if (E.sel?.docs.length) pintarArbol(); };
 
@@ -209,7 +216,12 @@ class Visor {
   }
   async cargar(e) {
     if (e.img) return; e.img = true; const n = +e.dataset.n, t = this.turno;
-    try { const src = await api("pagina", { fuente: this.fuente, n }); if (t === this.turno) e.prepend(h("img", { src, alt: `Página ${n + 1} de ${this.v.paginas.length}` })); } catch { e.img = false; }
+    try { const src = await api("pagina", { fuente: this.fuente, n }); if (t === this.turno) e.prepend(h("img", { src, alt: `Página ${n + 1} de ${this.v.paginas.length}` })); if (this.letras) await this.capa(e, n, t); } catch { e.img = false; }
+  }
+  /* Palabras transparentes sobre la imagen de la página, para poder seleccionarlas */
+  async capa(e, n, t) {
+    const ps = await api("palabras", { fuente: this.fuente, n }); if (t !== this.turno) return; const { w, h: a } = this.v.paginas[n];
+    e.append(h("div", { class: "capa", "aria-hidden": "true" }, ps.map(([p, x, y, an, al]) => h("span", { class: "pal", style: `left:${x}%;top:${y}%;width:${an}%;height:${al}%;font-size:${al * a / w * .8}cqw` }, p + " "))));
   }
   marcar() {
     const pdf = this.v.tipo === "pdf", por = new Map();
@@ -218,12 +230,12 @@ class Visor {
     this.tocados = [];
     for (const [k, ms] of por) {
       const e = this.lugares.get(k); if (!e) continue; this.tocados.push(e);
-      if (pdf) { ms.forEach((m) => { m.nodos = m.rects.map(([x, y, w, a]) => h("i", { class: m.clase, style: `left:${x}%;top:${y}%;width:${w}%;height:${a}%` })); e.append(...m.nodos); }); continue; }
+      if (pdf) { ms.forEach((m) => { m.nodos = m.rects.map(([x, y, w, a]) => h("i", { class: m.clase, style: `left:${x}%;top:${y}%;width:${w}%;height:${a}%` })); m.nodos.forEach((x) => { if (m.clase !== "busca") x._m = m; }); e.append(...m.nodos); }); continue; }
       const L = Array.from(e.texto), cortes = [...new Set([0, L.length, ...ms.flatMap((m) => [m.ini, m.fin])])].sort((a, b) => a - b); e.textContent = ""; ms.forEach((m) => { m.nodos = []; });
       for (let i = 0; i < cortes.length - 1; i++) {
         const t = L.slice(cortes[i], cortes[i + 1]).join(""), aqui = ms.filter((m) => m.ini <= cortes[i] && m.fin >= cortes[i + 1]);
         if (!aqui.length) { e.append(t); continue; }
-        const n = h("mark", { class: aqui.at(-1).clase }, t); aqui.forEach((m) => m.nodos.push(n)); e.append(n);
+        const n = h("mark", { class: aqui.at(-1).clase }, t); n._m = aqui.find((m) => m.clase !== "busca"); aqui.forEach((m) => m.nodos.push(n)); e.append(n);
       }
     }
   }
@@ -290,30 +302,115 @@ PINTA.visor.luego = async () => { if (E.visor) { const v = await PINTA.visor.v.a
 
 /* ---------- revisión ---------- */
 const docActual = () => E.trabajo.docs.find((d) => d.id === E.doc);
-const estadoDoc = (d) => d.error ? ["No se puede", "er"] : d.exportado ? ["Guardado", "ok"] : d.revisado ? ["Revisado", "ok"] : ["Pendiente", "wa"];
+const estadoDoc = (d) => d.error ? ["No se puede", "er"] : d.exportado ? ["Guardado", "ok"] : ["Sin guardar", "wa"];
+const porGuardar = () => E.trabajo.docs.filter((d) => !d.exportado && !d.error);
+/* Franja entre los dos documentos, como en un comparador: una marca por cambio */
+class Franja {
+  constructor(o, r) {
+    this.o = o; this.r = r; this.pos = -1; this.items = []; this.pausa = 0;
+    this.nodo = h("div", { class: "franja", role: "group", "aria-label": "Cambios" });
+    this.cuenta = h("span", { role: "status", class: "pq", style: "min-width:104px;text-align:center" }); this.n1 = h("span"); this.n2 = h("span");
+    this.leyenda = h("div", { class: "leyenda pq" }, h("span", { class: "muestra dato" }), this.n1, h("span", { class: "muestra sugerido" }), this.n2,
+      h("div", { class: "fila", style: "flex-wrap:nowrap;gap:6px;margin-left:auto" }, h("button", { type: "button", class: "btn ico", "aria-label": "Cambio anterior", onclick: () => this.mover(-1) }, ico("arriba")), this.cuenta, h("button", { type: "button", class: "btn ico", "aria-label": "Cambio siguiente", onclick: () => this.mover(1) }, ico("abajo"))));
+    new ResizeObserver(() => this.pintar()).observe(o.hoja);
+  }
+  alto(v, m) { return (m.nodos[0].getBoundingClientRect().top - v.hoja.getBoundingClientRect().top + v.hoja.scrollTop) / v.hoja.scrollHeight; }
+  pareja(m, k) {
+    const otros = this.r.marcas.filter((x) => x.en === m.en && x.nodos?.length); if (!otros.length) return null;
+    if (this.o.v.tipo !== "pdf") return otros[k] || otros.at(-1);
+    const d = (x) => Math.hypot(x.rects[0][0] - m.rects[0][0], 3 * (x.rects[0][1] - m.rects[0][1])); return otros.reduce((a, b) => (d(b) < d(a) ? b : a));
+  }
+  cargar() {
+    const por = new Map();
+    this.items = this.o.v && this.r.v ? this.o.marcas.filter((m) => m.nodos?.length).map((m) => { const k = por.get(m.en) || 0; por.set(m.en, k + 1); return { m, p: this.pareja(m, k) }; }) : [];
+    const n = this.items.filter((x) => x.m.clase === "dato").length, s = this.items.length - n;
+    this.n1.textContent = `Se oculta (${n})`; this.n2.textContent = `Sugerido, sin ocultar (${s})`; if (this.pos >= this.items.length) this.pos = -1; this.texto(); this.pintar();
+  }
+  pintar() {
+    if (!this.nodo.isConnected) return;
+    const total = this.nodo.clientHeight || 1; let previo = null; const sal = [];
+    this.items.forEach((x, i) => {
+      if (!x.m.nodos[0]?.isConnected) return; const y = this.alto(this.o, x.m) * total;
+      if (previo && y - previo.y < 7 && previo.c === x.m.clase) return;
+      previo = { y: previo && y - previo.y < 7 ? previo.y + 7 : y, c: x.m.clase };
+      sal.push(h("button", { type: "button", tabindex: "-1", class: x.m.clase, style: `top:${Math.min(previo.y, total - 7)}px`, title: x.m.clase === "dato" ? "Se oculta" : "Sugerido, sin ocultar", "aria-label": `Ir al cambio ${i + 1}`, onclick: () => this.ir(i) }));
+    });
+    this.nodo.replaceChildren(...sal);
+  }
+  texto() { this.cuenta.textContent = this.items.length ? (this.pos < 0 ? plural(this.items.length, "cambio", "cambios") : `${this.pos + 1} de ${this.items.length}`) : "Sin cambios"; }
+  mover(d) { if (this.items.length) this.ir(this.pos < 0 ? (d > 0 ? 0 : this.items.length - 1) : (this.pos + d + this.items.length) % this.items.length); }
+  ir(i) {
+    this.pos = i; this.pausa = Date.now() + 400; const { m, p } = this.items[i]; this.texto();
+    for (const [v, x] of [[this.o, m], [this.r, p]]) {
+      v.hoja.querySelectorAll(".aqui").forEach((e) => e.classList.remove("aqui")); if (!x?.nodos?.length) continue;
+      x.nodos.forEach((e) => e.classList.add("aqui"));
+      const a = x.nodos[0].getBoundingClientRect(), b = v.hoja.getBoundingClientRect(); v.hoja.scrollTop += a.top - b.top - b.height / 3; if (v.v.tipo === "pdf") v.hoja.scrollLeft += a.left - b.left - b.width / 3;
+      x.nodos[0].closest(".tabla")?.scrollTo({ left: Math.max(0, x.nodos[0].offsetLeft - 60) });
+    }
+  }
+}
+const marcaEn = (e) => document.elementsFromPoint(e.clientX, e.clientY).find((x) => x._m)?._m;
+/* Texto elegido con el ratón, ampliado a palabras completas */
+function elegido(v) {
+  const s = getSelection(); if (!s.rangeCount || s.isCollapsed) return "";
+  const g = s.getRangeAt(0), letra = /[\p{L}\p{N}]/u; if (!v.hoja.contains(g.commonAncestorContainer)) return "";
+  let t;
+  if (v.v?.tipo === "pdf") {
+    t = [...v.hoja.querySelectorAll(".pal")].filter((x) => g.intersectsNode(x) && !(x.contains(g.startContainer) && g.startOffset >= x.textContent.trimEnd().length) && !(x.contains(g.endContainer) && g.endOffset === 0)).map((x) => x.textContent.trim()).join(" ");
+  } else {
+    t = s.toString(); const a = g.startContainer, b = g.endContainer;
+    if (a.nodeType === 3 && letra.test(t[0] || "")) for (let i = g.startOffset - 1; i >= 0 && letra.test(a.data[i]); i--) t = a.data[i] + t;
+    if (b.nodeType === 3 && g.endOffset > 0 && letra.test(t.at(-1) || "")) for (let i = g.endOffset; i < b.length && letra.test(b.data[i]); i++) t += b.data[i];
+  }
+  return t.replace(/\s+/g, " ").replace(/^[^\p{L}\p{N}+]+|[^\p{L}\p{N}]+$/gu, "");
+}
+const quitarGlobo = () => $("#globo")?.remove();
+function editable(v, d) {
+  v.hoja.addEventListener("mousemove", (e) => { if (!e.buttons) v.hoja.style.cursor = marcaEn(e) ? "pointer" : ""; });
+  v.hoja.addEventListener("scroll", quitarGlobo);
+  v.hoja.addEventListener("click", con(async (e) => {
+    if (elegido(v)) return; const m = marcaEn(e); if (!m?.clave) return;
+    const activo = m.clase !== "dato"; await api("cambiar_dato", { clave: m.clave, activo }); await cambiado();
+    avisar(activo ? "Oculto en todos los sitios donde aparece" : "Visible en todos los sitios donde aparece");
+  }));
+  v.hoja.addEventListener("pointerup", () => setTimeout(() => {
+    quitarGlobo(); const t = elegido(v); if (t.length < 2) return;
+    const r = getSelection().getRangeAt(0).getBoundingClientRect(), b = v.hoja.getBoundingClientRect();
+    const g = h("div", { id: "globo", class: "card" }, h("button", { type: "button", class: "btn pri", onpointerdown: (e) => e.preventDefault(), onclick: con(async () => { quitarGlobo(); getSelection().removeAllRanges(); await api("anadir_dato", { doc: d.id, texto: t }); await cambiado(); avisar("Oculto en todos los sitios donde aparece"); }) }, `Ocultar «${t.length > 40 ? t.slice(0, 38) + "…" : t}»`));
+    document.body.append(g); const y = r.bottom + 8 + g.offsetHeight > innerHeight ? r.top - g.offsetHeight - 8 : r.bottom + 8;
+    g.style.top = Math.max(8, y) + "px"; g.style.left = Math.max(8, Math.min(Math.max(r.left, b.left), innerWidth - g.offsetWidth - 8)) + "px";
+  }));
+}
+document.addEventListener("selectionchange", () => { if (getSelection().isCollapsed) quitarGlobo(); });
 PINTA.revision = () => {
+  quitarGlobo();
   const d = docActual(), i = E.trabajo.docs.indexOf(d), ds = E.trabajo.docs, mover = (n) => { E.doc = ds[(i + n + ds.length) % ds.length].id; ir("revision"); };
   const R = (PINTA.revision.R = { o: new Visor({ tipo: "trabajo", doc: d.id, lado: "original" }, "Original"), r: new Visor({ tipo: "trabajo", doc: d.id, lado: "resultado" }, "Resultado") });
+  R.f = new Franja(R.o, R.r); R.o.letras = !d.exportado; if (!d.exportado) editable(R.o, d);
+  R.r.hoja.addEventListener("click", (e) => { const m = marcaEn(e), n = m ? R.f.items.findIndex((x) => x.p === m) : -1; if (n >= 0) R.f.ir(n); });
+  if (d.exportado) R.o.hoja.addEventListener("click", (e) => { const m = marcaEn(e), n = m ? R.f.items.findIndex((x) => x.m === m) : -1; if (n >= 0) R.f.ir(n); });
   const previo = E.buscador?.nombres ? E.buscador : null; E.buscador = new Buscador([R.o, R.r], ["Original", "Resultado"]);
   if (previo) { E.buscador.cats = previo.cats; E.buscador.palabras = previo.palabras; E.buscador.campo.value = previo.campo.value; E.buscador.pintarFichas(); }
-  let quieto = 0; const junta = (a, b) => a.hoja.addEventListener("scroll", () => { if (quieto === a) { quieto = 0; return; } const y = (a.hoja.scrollHeight - a.hoja.clientHeight) || 1, z = a.hoja.scrollTop / y * (b.hoja.scrollHeight - b.hoja.clientHeight); if (Math.abs(b.hoja.scrollTop - z) > 2 || Math.abs(b.hoja.scrollLeft - a.hoja.scrollLeft) > 2) { quieto = b; b.hoja.scrollTop = z; b.hoja.scrollLeft = a.hoja.scrollLeft; } }); junta(R.o, R.r); junta(R.r, R.o);
-  for (const [a, c] of [[R.o, R.r], [R.r, R.o]]) a.junto = (z) => { c.z = z; c.hoja.style.setProperty("--zoom", z); };
+  let quieto = 0; const junta = (a, b) => a.hoja.addEventListener("scroll", () => { if (Date.now() < R.f.pausa) return; if (quieto === a) { quieto = 0; return; } const y = (a.hoja.scrollHeight - a.hoja.clientHeight) || 1, z = a.hoja.scrollTop / y * (b.hoja.scrollHeight - b.hoja.clientHeight); if (Math.abs(b.hoja.scrollTop - z) > 2 || Math.abs(b.hoja.scrollLeft - a.hoja.scrollLeft) > 2) { quieto = b; b.hoja.scrollTop = z; b.hoja.scrollLeft = a.hoja.scrollLeft; } }); junta(R.o, R.r); junta(R.r, R.o);
+  for (const [a, c] of [[R.o, R.r], [R.r, R.o]]) a.junto = (z) => { c.z = z; c.hoja.style.setProperty("--zoom", z); R.f.pintar(); };
   const elegir = h("select", { class: "fld", "aria-label": "Documento", style: "max-width:100%", onchange: (e) => { E.doc = e.target.value; ir("revision"); } }, ds.map((x) => h("option", { value: x.id }, `${estadoDoc(x)[0]} · ${x.rel}`))); elegir.value = d.id;
-  return [cab("Revisa antes de guardar", d.rel, btn("Empezar de nuevo", con(empezarDeNuevo))),
-    ds.length > 1 && h("div", { class: "fila" }, btn("Anterior", () => mover(-1)), btn("Siguiente", () => mover(1)), elegir, h("p", { class: "mu", role: "status" }, `${ds.filter((x) => x.revisado).length} de ${ds.filter((x) => !x.error).length} revisados`)),
+  const n = porGuardar().length, destino = E.destino || E.ajustes.ultimo_destino;
+  return [cab("Revisa y guarda", d.rel, btn("Empezar de nuevo", con(empezarDeNuevo))),
+    ds.length > 1 && h("div", { class: "fila" }, btn("Anterior", () => mover(-1)), btn("Siguiente", () => mover(1)), elegir, h("p", { class: "mu" }, `Documento ${i + 1} de ${ds.length}`)),
     d.error ? h("p", { class: "nota err" }, d.error) : [
       d.avisos.map((a) => h("p", { class: "nota" }, a)), d.imagenes > 0 && !d.quitar_imagenes && h("p", { class: "nota" }, "Las imágenes se quedan en la copia y no se analizan. Pueden tener firmas, caras o códigos QR."),
-      E.buscador.nodo, h("div", { class: "revision" }, R.o.nodo, R.r.nodo, h("section", { class: "card panel lateral", "aria-label": "Datos detectados", id: "datos" }))],
-    h("section", { class: "nota fila guardar", "aria-label": "Guardar" }, h("div", {}, h("p", { style: "font-weight:600" }, "El riesgo no es cero. Comprueba siempre el resultado."),
-      !d.error && h("label", { class: "op" }, h("input", { type: "checkbox", id: "revisado", checked: d.revisado, disabled: !!d.exportado, onchange: con(async (e) => { await api("marcar", { doc: d.id, campo: "revisado", valor: e.target.checked }); await traer(); if (docActual().revisado) { const s = [...ds.slice(i + 1), ...ds.slice(0, i)].find((x) => !x.revisado && !x.error); if (s) { E.doc = s.id; avisar("Revisado. Pasas al siguiente."); } } ir("revision", E.doc !== d.id); if (E.doc === d.id) $("#revisado")?.focus(); }) }), "He revisado este documento entero")),
-      h("div", { class: "fila" }, !d.error && btn("Copiar texto para la IA", con(async () => { if (!docActual().revisado) throw new Error("Revisa el documento antes de copiar el texto."); copiar(await api("texto_para_ia", { doc: d.id })); })), btn(ds.length > 1 ? "Guardar copias…" : "Guardar copia…", con(exportar), "pri", { disabled: !ds.some((x) => x.revisado && !x.exportado) && (!!d.error || !!d.exportado) })))];
+      E.buscador.nodo, h("section", { class: "card pad", style: "padding:8px 16px", "aria-label": "Colores" }, R.f.leyenda, !d.exportado && h("p", { class: "mu pq" }, "En el original, pulsa un dato para ocultarlo o dejarlo visible, o selecciona cualquier texto para ocultarlo.")),
+      h("div", { class: "revision" }, R.o.nodo, R.f.nodo, R.r.nodo, h("section", { class: "card panel lateral", "aria-label": "Datos detectados", id: "datos" }))],
+    h("section", { class: "nota fila guardar", "aria-label": "Guardar" }, h("div", { style: "flex:1 1 300px;min-width:0" }, h("p", { style: "font-weight:600" }, `Revisa ${ds.length > 1 ? "los documentos" : "el documento"}: la herramienta puede haberse saltado algo.`),
+      h("p", { class: "pq rompe" }, destino ? "Se guarda en: " + destino : "Al guardar, elegirás la carpeta.")),
+      h("div", { class: "fila" }, destino && btn("Cambiar carpeta…", con(async () => { if (await elegirCarpetaCopias()) ir("revision", false); })), !d.error && btn("Copiar texto para la IA", con(async () => copiar(await api("texto_para_ia", { doc: d.id })))), btn(n > 1 ? `Guardar los ${n} documentos` : "Guardar documento", con(exportar), "pri", { id: "guardar", disabled: !n })))];
 };
-PINTA.revision.luego = async () => { const d = docActual(); if (d.error) return; const R = PINTA.revision.R, b = E.buscador; await Promise.all([pintarDatos(), R.o.abrir().then(() => R.r.abrir())]); if (b.activo() && b === E.buscador) b.lanzar(); };
+PINTA.revision.luego = async () => { const d = docActual(); if (d.error) return; const R = PINTA.revision.R, b = E.buscador; await Promise.all([pintarDatos(), R.o.abrir().then(() => R.r.abrir())]); R.f.cargar(); if (b.activo() && b === E.buscador) b.lanzar(); };
 async function traer() { E.trabajo = await api("trabajo"); }
 async function cambiado() {
-  const antes = docActual().revisado; await traer(); const R = PINTA.revision.R, c = $("#revisado"); if (c) c.checked = docActual().revisado; if (antes && !docActual().revisado) avisar("Vuelve a revisar el documento: ha cambiado.");
-  await pintarDatos(); await R.o.abrir(); await R.r.abrir(); if (E.buscador.activo()) E.buscador.lanzar();
+  await traer(); const R = PINTA.revision.R; await pintarDatos(); R.f.pausa = Date.now() + 3000; await R.o.abrir(); await R.r.abrir(); R.f.pausa = Date.now() + 200; R.f.cargar(); if (E.buscador.activo()) E.buscador.lanzar();
 }
+async function elegirCarpetaCopias() { const x = await api("elegir_destino"); if (x) E.destino = x; return x; }
 async function pintarDatos() {
   const d = docActual(), xs = await api("datos_doc", { doc: d.id }), s = $("#datos"); if (!s) return;
   const foco = document.activeElement?.dataset?.d, alto = $(".datos", s)?.scrollTop || 0, fijo = !!d.exportado;
@@ -326,15 +423,10 @@ async function pintarDatos() {
   lista.scrollTop = alto; if (foco) [...s.querySelectorAll("[data-d]")].find((x) => x.dataset.d === foco)?.focus();
 }
 async function exportar() {
-  let destino = E.destino || E.ajustes.ultimo_destino;
-  const actual = docActual(), listos = E.trabajo.docs.filter((d) => d.revisado && !d.exportado).length, falta = !listos;
-  const n = listos || 1, sin = E.trabajo.docs.filter((d) => !d.revisado && !d.exportado && !d.error).length - (falta ? 1 : 0), donde = h("p", { class: "codigo", style: "font-family:inherit" }, destino || "Elige una carpeta");
-  const r = await dialogo("Guardar " + plural(n, "copia", "copias"), [h("div", { class: "col", style: "gap:6px" }, h("p", { style: "font-weight:600" }, "Guardar en"), donde, h("div", {}, btn(destino ? "Cambiar…" : "Elegir carpeta…", con(async () => { const x = await api("elegir_destino"); if (x) { destino = E.destino = x; donde.textContent = x; } })))),
-    sin > 0 && h("p", {}, `${plural(sin, "documento queda", "documentos quedan")} sin revisar y no se ${sin === 1 ? "guarda" : "guardan"} todavía.`),
-    h("p", { class: "mu" }, "Se repite la misma estructura de carpetas. Nunca se sobrescribe un archivo."), h("p", { class: "nota" }, "El riesgo no es cero. Comprueba cada copia antes de darla a una IA."),
-    falta && h("label", { class: "op" }, h("input", { type: "checkbox", required: true }), h("span", { class: "rompe" }, `He revisado «${actual.nombre}» entero`))],
-    { aceptar: "Guardar", hacer: async () => { if (!destino) throw new Error("Elige dónde guardar las copias."); if (falta) await api("marcar", { doc: actual.id, campo: "revisado", valor: true }); return api("exportar", { destino }); } });
-  if (!r) return; E.hechos = r; E.ajustes.ultimo_destino = destino; await traer(); await refrescar(); ir("hecho");
+  const destino = E.destino || E.ajustes.ultimo_destino || await elegirCarpetaCopias(); if (!destino) return;
+  const b = $("#guardar"); if (b) { b.disabled = true; b.textContent = "Guardando…"; }
+  let r; try { r = await api("exportar", { destino }); } catch (e) { E.destino = ""; E.ajustes.ultimo_destino = ""; await ir("revision", false); throw e; }
+  E.hechos = r; E.destino = destino; if (E.ajustes.recordar_destino) E.ajustes.ultimo_destino = destino; await traer(); await refrescar(); ir("hecho");
 }
 PINTA.hecho = () => {
   const r = E.hechos;
@@ -342,7 +434,8 @@ PINTA.hecho = () => {
     r.cerradas.length > 0 && h("p", { class: "nota ok", role: "status" }, `${r.cerradas.length === 1 ? "Carpeta segura cerrada" : "Carpetas seguras cerradas"}: ${r.cerradas.join(", ")}`),
     r.fallos.map((f) => h("p", { class: "nota err" }, `${f.nombre}: ${f.error}`)),
     r.hechos.length > 0 && h("section", { class: "card", "aria-label": "Copias" }, r.hechos.map((x) => h("div", { class: "row" }, h("div", { class: "rompe", style: "flex:1 1 260px" }, h("p", { style: "font-weight:600" }, x.rel), h("p", { class: "mu pq" }, "No quedan los datos que marcaste")), h("div", { class: "fila" }, h("span", { class: "chapa ok" }, "Comprobado"), btn("Ver", () => verDocumento({ tipo: "trabajo", doc: x.doc, lado: "resultado" }, x.rel, "hecho"), "", { "aria-label": "Ver " + x.rel }), btn("Mostrar en la carpeta", con(() => api("mostrar", { ruta: x.ruta })), "", { "aria-label": "Mostrar en la carpeta " + x.rel }))))),
-    h("div", { class: "fila" }, r.quedan && btn("Seguir revisando", () => { E.hechos = null; const d = E.trabajo.docs.find((x) => !x.exportado && !x.error); if (d) E.doc = d.id; ir("revision"); }, "pri"), btn(r.quedan ? "Terminar" : "Anonimizar otros", con(empezarDeNuevo)))];
+    h("div", { class: "fila" }, r.quedan && btn("Seguir revisando", () => { E.hechos = null; const d = E.trabajo.docs.find((x) => !x.exportado && !x.error); if (d) E.doc = d.id; ir("revision"); }, "pri"), btn(r.quedan ? "Terminar" : "Anonimizar otros", con(empezarDeNuevo))),
+    r.hechos.length > 0 && h("section", { class: "card pad col", "aria-label": "Después de usar la IA" }, h("h2", {}, "¿La IA te ha respondido con etiquetas como [PERSONA_1]?"), h("p", { class: "mu" }, "Pega aquí su respuesta y la app vuelve a poner los nombres y datos reales."), h("div", {}, btn("Volver a poner los datos", () => ir("recuperar"))))];
 };
 
 /* ---------- carpetas seguras ---------- */
@@ -400,8 +493,9 @@ PINTA.explorar = async () => {
 PINTA.recuperar = () => {
   const sal = h("p", { style: "white-space:pre-wrap;flex:1;min-height:180px", class: "rompe" }), falta = h("p", { class: "nota", hidden: true, role: "status" }); let t, ultimo = "";
   const cambia = (e) => { clearTimeout(t); const v = e.target.value; t = setTimeout(con(async () => { const r = await api("restaurar", { texto: v }); ultimo = sal.textContent = r.texto; falta.hidden = !r.faltan.length; falta.textContent = "No sé a qué dato corresponde: " + r.faltan.join(", "); }), 200); };
-  return [cab("Recuperar los datos reales", "Pega la respuesta de la IA. Las etiquetas se cambian aquí, en tu equipo."), h("div", { class: "tarjetas", style: "grid-template-columns:repeat(auto-fit,minmax(320px,1fr))" },
-    h("section", { class: "card pad", style: "align-items:stretch" }, h("label", { for: "resp" }, h("h2", {}, "Respuesta de la IA")), h("textarea", { id: "resp", class: "fld", rows: 14, spellcheck: "false", oninput: cambia })),
+  return [cab("Volver a poner los datos", "Para cuando la IA te devuelve un texto con etiquetas y quieres usarlo con los nombres de verdad. Se hace en tu equipo: la IA no los ve."),
+    h("section", { class: "card pad ejemplo", "aria-label": "Ejemplo" }, h("div", {}, h("p", { class: "mu pq" }, "La IA te responde"), h("p", {}, "Estimada ", h("mark", { class: "dato" }, "[PERSONA_1]"), ": hemos recibido su contrato.")), ico("dcha"), h("div", {}, h("p", { class: "mu pq" }, "Aquí obtienes"), h("p", {}, "Estimada ", h("mark", { class: "dato" }, "Laura Gómez"), ": hemos recibido su contrato."))), h("div", { class: "tarjetas", style: "grid-template-columns:repeat(auto-fit,minmax(320px,1fr))" },
+    h("section", { class: "card pad", style: "align-items:stretch" }, h("label", { for: "resp" }, h("h2", {}, "Pega la respuesta de la IA")), h("textarea", { id: "resp", class: "fld", rows: 14, spellcheck: "false", oninput: cambia })),
     h("section", { class: "card pad", style: "align-items:stretch", "aria-label": "Con tus datos" }, h("h2", {}, "Con tus datos"), sal, falta, h("p", { class: "nota" }, "Este texto vuelve a tener datos reales. No lo pegues en la IA."), btn("Copiar texto", () => copiar(ultimo))))];
 };
 
@@ -434,7 +528,7 @@ PINTA.ajustes = () => {
   return [h("h1", {}, "Ajustes"),
     h("section", { class: "card", "aria-label": "Carpetas seguras" }, h("div", { class: "row" }, h("h2", {}, "Carpetas seguras")), h("div", { class: "row" }, h("div", { style: "flex:1 1 280px" }, h("label", { for: "cierre" }, "Cierre automático por inactividad"), h("p", { class: "mu pq" }, nunca ? "Menos seguro: solo pide la contraseña al reiniciar el equipo o salir de la app. Al cerrar la ventana, se minimiza." : "Al pasar ese tiempo, pedirá la contraseña otra vez.")), cierre),
       casilla("cerrar_al_terminar", "Cerrar al guardar las copias", "Cuando no quede ningún documento por guardar"), casilla("cerrar_al_bloquear", "Cerrar al bloquear o suspender el equipo", nunca ? "No se aplica con «Nunca»" : null, nunca)),
-    h("section", { class: "card", "aria-label": "General" }, h("div", { class: "row" }, h("h2", {}, "General")), h("div", { class: "row" }, h("label", { for: "tema" }, "Apariencia"), tema), casilla("recordar_destino", "Recordar la última ubicación de guardado"), casilla("quitar_imagenes", "Quitar imágenes de las copias", "Logos, firmas, fotos y códigos QR")),
+    h("section", { class: "card", "aria-label": "General" }, h("div", { class: "row" }, h("h2", {}, "General")), h("div", { class: "row" }, h("div", { style: "flex:1 1 280px" }, h("label", { for: "paisAj" }, "País de los documentos"), h("p", { class: "mu pq" }, "Andorra incluye también los datos españoles.")), elegirPais("paisAj")), h("div", { class: "row" }, h("label", { for: "tema" }, "Apariencia"), tema), casilla("recordar_destino", "Recordar la última ubicación de guardado"), casilla("quitar_imagenes", "Quitar imágenes de las copias", "Logos, firmas, fotos y códigos QR")),
     h("section", { class: "card pad col" }, h("div", {}, h("h2", {}, "Qué se oculta por defecto"), h("p", { class: "mu" }, "Todo se detecta. Aquí eliges qué sale ya marcado para ocultar.")), h("div", { class: "fila", style: "gap:4px 22px" }, E.ini.categorias.map((c) => h("label", { class: "op" }, h("input", { type: "checkbox", checked: c.activa, onchange: (e) => { c.activa = e.target.checked; g({ categorias: Object.fromEntries(E.ini.categorias.map((x) => [x.id, x.activa])) })(); } }), c.nombre)))),
     h("section", { class: "card pad col" }, h("div", {}, h("label", { for: "milista" }, h("h2", {}, "Mi lista")), h("p", { class: "mu" }, "Palabras que siempre se ocultan, una por línea. Se guarda cifrada.")), lista, h("div", {}, btn("Guardar lista", con(async () => { E.ini.mi_lista = await api("guardar_mi_lista", { palabras: lista.value.split("\n") }); lista.value = E.ini.mi_lista.join("\n"); avisar("Lista guardada"); })))),
     h("section", { class: "card pad col" }, h("div", {}, h("h2", {}, "Equivalencias"), h("p", { class: "mu" }, "La tabla que une cada etiqueta con su dato real. Se guarda cifrada en este equipo.")), h("div", {}, btn("Borrar equivalencias…", con(async () => { if (await dialogo("¿Borrar las equivalencias?", h("p", {}, "No podrás recuperar los datos reales de las copias que ya has hecho."), { aceptar: "Borrar", peligro: true })) { await api("borrar_equivalencias"); avisar("Equivalencias borradas"); } }), "pel"))),

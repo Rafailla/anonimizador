@@ -75,15 +75,8 @@ def test_flujo_completo(api, papeles, tmp_path):
     assert etiquetas == {"[PERSONA_1]"}
     destino = tmp_path / "Para la IA"
     destino.mkdir()
-    assert ok(api.llamar("exportar", {"destino": str(destino)}))["hechos"] == []  # nada sin revisar
-    assert "error" in api.llamar("marcar", {"doc": por["Escaneo.pdf"]["id"], "campo": "revisado", "valor": True})
-    ok(api.llamar("marcar", {"doc": pdf, "campo": "revisado", "valor": True}))
     ok(api.llamar("anadir_dato", {"doc": pdf, "texto": "noviembre de 2026"}))
-    assert not next(d for d in ok(api.llamar("trabajo"))["docs"] if d["id"] == pdf)["revisado"]  # un cambio obliga a revisar
     assert "error" in api.llamar("anadir_dato", {"doc": pdf, "texto": "no aparece"})
-    for d in t["docs"]:
-        if not d["error"]:
-            ok(api.llamar("marcar", {"doc": d["id"], "campo": "revisado", "valor": True}))
     r = ok(api.llamar("exportar", {"destino": str(destino)}))
     assert not r["fallos"] and not r["quedan"]
     assert {x["rel"] for x in r["hechos"]} == {"Papeles/Nóminas/2026/Nomina_PERSONA_1.pdf", "Papeles/Contratos/Contrato.docx", "Papeles/Gastos.xlsx"}
@@ -103,7 +96,6 @@ def test_flujo_completo(api, papeles, tmp_path):
     api._dialogos.sig = [str(papeles)]
     ok(api.llamar("elegir_carpeta"))
     t = analizar(api, ["Papeles/Gastos.xlsx"])
-    ok(api.llamar("marcar", {"doc": "0", "campo": "revisado", "valor": True}))
     assert ok(api.llamar("exportar", {"destino": str(destino)}))["hechos"][0]["rel"] == "Papeles/Gastos (2).xlsx"
 
 
@@ -139,7 +131,6 @@ def test_varias_carpetas_seguras(api, papeles, tmp_path):
     s = ok(api.llamar("elegir_boveda", {"id": casa, "rutas": ["Papeles/Contratos"]}))
     assert [d["rel"] for d in s["docs"]] == ["Casa/Papeles/Contratos/Contrato.docx"]
     analizar(api)
-    ok(api.llamar("marcar", {"doc": "0", "campo": "revisado", "valor": True}))
     assert "error" in api.llamar("exportar", {"destino": str(tmp_path / "Casa")})  # nunca dentro de una segura
     d = tmp_path / "salida"
     d.mkdir()
@@ -258,10 +249,53 @@ def test_institucion_se_queda_y_la_carpeta_se_cierra(api, tmp_path):
     api._bovedas.importar(i, [str(tmp_path / "Notas")])
     ok(api.llamar("elegir_boveda", {"id": i}))
     analizar(api)
-    ok(api.llamar("marcar", {"doc": "0", "campo": "revisado", "valor": True}))
     (tmp_path / "salida").mkdir()
     r = ok(api.llamar("exportar", {"destino": str(tmp_path / "salida")}))
     copia = Path(r["hechos"][0]["ruta"]).read_text("utf-8")
     assert "Colegio San José" in copia and "habló con José" not in copia and "Laura" not in copia
     assert "Hernández" not in copia  # el nombre completo de una persona se oculta también dentro de una institución
     assert r["cerradas"] == ["S"] and not ok(api.llamar("estado"))["bovedas"][0]["abierta"]
+
+
+@pytest.mark.parametrize("texto,categoria,valor", [
+    ("NRT: L-123456-X", "nrt", "L-123456-X"), ("Número CASS: 123456A", "seg_social", "123456A"), ("Telèfon: 812 345", "telefono", "812 345"),
+    ("+376 345 678", "telefono", "+376 345 678"), ("Matrícula: L1234", "matricula", "L1234"), ("Data de naixement: 12 de març de 1988", "nacimiento", "12 de març de 1988"),
+    ("Carrer Prat de la Creu, 59-65, 3r 2a, AD500 Andorra la Vella", "direccion", "Carrer Prat de la Creu, 59-65, 3r 2a, AD500 Andorra la Vella"),
+    ("Compte: AD12 0001 2030 2003 5910 0100", "iban", "AD12 0001 2030 2003 5910 0100"), ("Passaport núm.: AAB123456", "pasaporte", "AAB123456"),
+    ("Treballador: Meritxell Riba i Font", "persona", "Meritxell Riba i Font"), ("D'una part, Marc Vilarrubla Escalé, major d'edat", "persona", "Marc Vilarrubla Escalé"),
+    ("Comú d'Escaldes-Engordany", "institucion", "Comú d'Escaldes-Engordany"), ("DNI 12345678Z", "dni", "12345678Z")])
+def test_andorra(texto, categoria, valor):
+    assert (valor, categoria) in {(h.texto, h.categoria) for h in Detector(Region("ad")).detectar(texto)}
+
+
+@pytest.mark.parametrize("texto", ["REBUT DE SALARI", "Total meritacions", "Sant Julià de Lòria", "Caixa Andorrana de Seguretat Social", "Titular: Crèdit Andorrà", "Pla de Pensions"])
+def test_andorra_no_son_personas(texto):
+    assert "persona" not in {h.categoria for h in Detector(Region("ad")).detectar(texto)}
+
+
+def test_cambiar_pais_y_marcas(api, tmp_path):
+    f = tmp_path / "carta.txt"
+    f.write_text("NRT F-123456-Z. Escriu Laia Farràs, del Comú d'Ordino.\nTorna a sortir Ordino i també xoriguer i Xoriguer.", "utf-8")
+    assert "error" in api.llamar("cambiar_pais", {"pais": "../es"})
+    r = ok(api.llamar("cambiar_pais", {"pais": "ad"}))
+    assert r["ajustes"]["region"] == "ad" and "nrt" in {c["id"] for c in r["categorias"]}
+    api._dialogos.sig = [[str(f)]]
+    ok(api.llamar("elegir_archivos"))
+    analizar(api)
+    assert "Guarda o descarta" in api.llamar("cambiar_pais", {"pais": "es"})["error"]
+    ver = lambda lado: ok(api.llamar("ver", {"fuente": {"tipo": "trabajo", "doc": "0", "lado": lado}}))["marcas"]
+    clases = lambda lado: [m["clase"] for m in ver(lado)]
+    assert clases("original") == clases("resultado") == ["dato", "dato", "sugerido"]
+    ok(api.llamar("anadir_dato", {"doc": "0", "texto": "xoriguer"}))  # todas las repeticiones
+    assert clases("original") == clases("resultado") == ["dato", "dato", "sugerido", "dato", "dato"]
+    assert next(x for x in ok(api.llamar("datos_doc", {"doc": "0"})) if x["texto"] == "xoriguer")["otros"] == 0
+    ok(api.llamar("cambiar_dato", {"clave": ver("original")[2]["clave"], "activo": True}))
+    assert clases("original")[2] == "dato"
+
+
+def test_palabras_del_pdf(api, papeles):
+    api._dialogos.sig = [[str(papeles / "Nóminas" / "2026" / "Nomina_Maria_Ejemplo_Ruiz.pdf")]]
+    ok(api.llamar("elegir_archivos"))
+    analizar(api)
+    ps = ok(api.llamar("palabras", {"fuente": {"tipo": "trabajo", "doc": "0", "lado": "original"}, "n": 0}))
+    assert "12345678Z" in [p[0] for p in ps] and all(0 <= x <= 100 for p in ps for x in p[1:])

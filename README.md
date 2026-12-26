@@ -1,6 +1,6 @@
 # Anonimizador de documentos
 
-Quita datos personales de PDF, Word, Excel y texto antes de dárselos a una IA. Todo se procesa en tu equipo.
+Quita datos personales de PDF, Word, Excel y texto, de España y de Andorra, antes de dárselos a una IA. Todo se procesa en tu equipo.
 
 **El riesgo no es cero.** Ningún detector lo encuentra todo. Revisa siempre cada copia antes de compartirla.
 
@@ -36,6 +36,7 @@ Instálala solo si te la ha dado alguien de confianza.
 - **Escaneados y fotos:** todavía no se pueden anonimizar. La app los bloquea.
 - **Imágenes dentro de un documento:** se quitan por defecto. Si las dejas, no se analizan.
 - **Instituciones y empresas:** se detectan pero no se ocultan. Puedes marcarlas al revisar o activarlas en Ajustes.
+- **Andorra:** elige el país antes de buscar. Lee catalán con el modelo de español, así que revisa con más cuidado. El número CASS solo se detecta si lleva su nombre delante.
 - **Pistas indirectas:** un cargo o un pueblo pequeño pueden identificar a alguien aunque no salga su nombre.
 - **PDF:** el hueco que deja un dato conserva su ancho y puede dar una pista de lo largo que era.
 - **PDF y orden del texto:** algunas IA leen las etiquetas al final de la página. Si pasa, usa «Copiar texto para la IA».

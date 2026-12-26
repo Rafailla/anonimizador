@@ -92,6 +92,11 @@ class DocPDF:
         return [[round(100 * v, 3) for v in ((r.x0 - p.x0) / p.width, (r.y0 - p.y0) / p.height, r.width / p.width, r.height / p.height)]
                 for r in self.rects(n, ini, fin)]
 
+    def palabras(self, n):
+        """[texto, x, y, ancho, alto] en porcentaje, para poder seleccionar texto sobre la imagen de la página."""
+        texto = self._pagina(n)[0]
+        return [[texto[m.start():m.end()], *r] for m in re.finditer(r"\S+", texto) for r in self.rects_pct(n, m.start(), m.end())[:1]]
+
     def vista(self):
         return {"tipo": "pdf", "paginas": [{"w": p.rect.width, "h": p.rect.height} for p in self.doc]}
 

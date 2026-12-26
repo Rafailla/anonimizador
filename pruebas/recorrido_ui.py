@@ -105,8 +105,8 @@ with sync_playwright() as pw:
     axe("árbol")
     pg.get_by_role("checkbox", name="Casa").check()
     b("Buscar datos sensibles").click()
-    pg.get_by_role("heading", name="Revisa antes de guardar").wait_for(timeout=30000)
-    pg.get_by_label("Documento", exact=True).select_option(label="Pendiente · Casa/Papeles/Nóminas/2026/Nómina noviembre.pdf")
+    pg.get_by_role("heading", name="Revisa y guarda").wait_for(timeout=30000)
+    pg.get_by_label("Documento", exact=True).select_option(label="Sin guardar · Casa/Papeles/Nóminas/2026/Nómina noviembre.pdf")
     pg.wait_for_selector(".pag img")
     foto("5_revision")
 
@@ -134,16 +134,13 @@ with sync_playwright() as pw:
     pg.get_by_label("Ocultar otro texto").fill("Noviembre de 2026")
     b("Ocultar").click()
     pg.locator("#datos").get_by_text("Añadido por ti").wait_for()
-    for _ in range(3):
-        pg.wait_for_function("document.querySelector('#revisado') && !document.querySelector('#revisado').checked")
-        pg.locator("#revisado").check()
-        pg.wait_for_timeout(700)
+    b("Cambio siguiente").click()
+    assert pg.locator(".hoja .aqui").count() >= 2
+    b("Siguiente").click()
+    pg.wait_for_timeout(700)
     foto("7_word")
-    b("Guardar copias…").click()
     dlg.sig = [str(T / "Para la IA")]
-    b("Elegir carpeta…").click()
-    pg.get_by_role("dialog").get_by_text("Para la IA").wait_for()
-    b("Guardar").click()
+    b("Guardar los 3 documentos").click()
     pg.get_by_role("heading", name="3 copias guardadas").wait_for(timeout=30000)
     assert "cerradas" in pg.locator("#lateral section").inner_text(), "la carpeta debía cerrarse al terminar"
     foto("8_hecho")
@@ -156,7 +153,7 @@ with sync_playwright() as pw:
     foto("9_visor")
     axe("visor")
 
-    menu("Recuperar datos")
+    menu("Volver a poner los datos")
     pg.locator("#resp").fill("Hola, [PERSONA_1]: tu DNI es [DNI_1] y [IBAN_7].")
     pg.get_by_text("12345678Z").wait_for()
     pg.get_by_text("No sé a qué dato corresponde").wait_for()
@@ -175,7 +172,7 @@ with sync_playwright() as pw:
     pg.get_by_label("Cierre automático").select_option("0")
     pg.get_by_text("Menos seguro").wait_for()
     foto("11_ajustes_oscuro")
-    for v in ("Anonimizar", "Ver documentos", "Carpetas seguras", "Recuperar datos", "Proteger de la IA", "Ajustes"):
+    for v in ("Anonimizar", "Ver documentos", "Carpetas seguras", "Volver a poner los datos", "Proteger de la IA", "Ajustes"):
         menu(v)
         pg.wait_for_timeout(300)
         axe(v)

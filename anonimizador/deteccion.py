@@ -55,9 +55,31 @@ def valida_cif(t):
 VALIDADORES = {"dni": valida_dni, "iban": valida_iban, "luhn": valida_luhn, "cif": valida_cif}
 
 
+def _leer_region(codigo):
+    """Un país puede heredar de otro: suma sus listas y cambia los tipos que repite."""
+    d = json.loads((CARPETA_REGIONES / f"{codigo}.json").read_text("utf-8"))
+    if "hereda" not in d:
+        return d
+    base = _leer_region(d.pop("hereda"))
+    for k, v in d.items():
+        if k == "categorias":
+            propias = {c["id"]: c for c in v}
+            base[k] = [propias.pop(c["id"], c) for c in base[k]]
+            corte = next((i for i, c in enumerate(base[k]) if not c["activa"]), len(base[k]))
+            base[k][corte:corte] = propias.values()
+        else:
+            base[k] = v + base.get(k, []) if isinstance(v, list) else v
+    return base
+
+
+def paises():
+    return sorted(({"id": p.stem, "nombre": json.loads(p.read_text("utf-8"))["nombre"]} for p in CARPETA_REGIONES.glob("*.json")),
+                  key=lambda x: x["nombre"], reverse=True)
+
+
 class Region:
     def __init__(self, codigo="es"):
-        d = json.loads((CARPETA_REGIONES / f"{codigo}.json").read_text("utf-8"))
+        d = _leer_region(codigo)
         self.codigo = codigo
         self.modelo = d.get("modelo_lenguaje")
         self.categorias = {c["id"]: c for c in d["categorias"]}
@@ -69,6 +91,7 @@ class Region:
                 rf"(?<!\w)(?i:{r['antes']})(?!\w){medio}({r['valor']})")))
         self.nombres = {plegar(n) for n in d["nombres_pila"]}
         self.particulas = set(d["particulas"])
+        self.une_nombres = "|".join(map(re.escape, ["de", "del", "la", "las", "los", *d.get("une_nombres", ())]))
         self.no_nombres = {plegar(n) for n in d["no_son_nombres"]}
         self.apellidos, self.instituciones, self.genericas, self.santos = (
             {plegar(n) for n in d.get(k, ())} for k in ("apellidos", "instituciones", "genericas_institucion", "santos"))
@@ -115,7 +138,7 @@ class Detector:
 
     def _parecido(self, palabra):
         """Positivo si la palabra se usa como nombre o apellido; negativo si es de uso corriente."""
-        nombre = self.region.modelo
+        nombre = self.region.modelo, self.region.codigo
         if not self.modelo():
             return 0
         if nombre not in self._centros:
@@ -141,7 +164,7 @@ class Detector:
 
     def _evidencia(self, texto):
         """(mejor puntuación, si es una persona clara: nombre o apellido conocido más otra palabra que lo parece)."""
-        ps = [w for w in re.findall(r"[^\W\d_]{2,}", texto) if plegar(w) not in self.region.particulas]
+        ps = [w for w in re.findall(r"[^\W\d_]{2,}", texto) if plegar(w) not in self.region.particulas | self.region.santos]
         puntos = [self._puntos(w) for w in ps]
         return max(puntos, default=-1), 1 in puntos and sum(x > 0 for x in puntos) > 1
 
@@ -167,10 +190,12 @@ class Detector:
             return
         ini, fin = ini + d, ini + d + len(limpio)
         mejor, fuerte = self._evidencia(limpio)
+        if not seguro and plegar(limpio.split()[0]) in self.region.santos:
+            return
         if not fuerte:
-            if not solo_persona and any(x.categoria == "empresa" and x.origen == "modelo" and x.ini <= ini and fin <= x.fin for x in salida):
+            if not solo_persona and any(x.categoria == "empresa" and x.origen in ("modelo", "regla") and x.ini <= ini and fin <= x.fin for x in salida):
                 return
-            if not seguro and (mejor < COMUN or plegar(limpio.split()[0]) in self.region.santos):
+            if not seguro and mejor < COMUN:
                 return
         flojo = not seguro and mejor <= 0 and origen != "modelo" or not seguro and mejor < 0
         salida.append(Hallazgo(ini, fin, limpio, "persona", origen, dudoso or not fuerte and not seguro or mejor < 0, None, fuerte, flojo))
@@ -179,7 +204,7 @@ class Detector:
         """«Hospital Universitario La Paz», «Colegio Miguel Hernández». Se para si después empieza el nombre de una persona."""
         reg = self.region
         for linea in re.finditer(r"[^\n\t]+", texto):
-            ts = list(re.finditer(r"[^\W\d_][\w'’\-]*", linea.group()))
+            ts = list(re.finditer(r"[^\W\d_][\w'’·\-]*", linea.group()))
             i = 0
             while i < len(ts):
                 if plegar(ts[i].group()) not in reg.instituciones or not ts[i].group()[0].isupper():
@@ -188,7 +213,7 @@ class Detector:
                 ultimo, primero, santo, j = i, None, False, i + 1
                 persona = None
                 while j < len(ts) and linea.group()[ts[j - 1].end():ts[j].start()] == " ":
-                    w = ts[j].group()
+                    w = re.sub(r"^[dl]['’]", "", ts[j].group())
                     p = plegar(w)
                     if p in reg.particulas or p == "e":
                         j += 1
@@ -264,7 +289,7 @@ class Detector:
 
     def _por_nombre_pila(self, texto, h, lugares=()):
         pal = r"[A-ZÁÉÍÓÚÑÜ][\wÁÉÍÓÚÑÜáéíóúñü'\-]+"
-        for m in re.finditer(rf"\b{pal}(?:[ ]+(?:(?:de|del|la|las|los)[ ]+)*{pal}){{0,4}}", texto):
+        for m in re.finditer(rf"\b{pal}(?:[ ]+(?:(?:{self.region.une_nombres})[ ]+)*{pal}){{0,4}}", texto):
             trozos = list(re.finditer(r"\S+", m.group()))
             for i, t in enumerate(trozos):
                 if plegar(t.group()) in self.region.nombres:

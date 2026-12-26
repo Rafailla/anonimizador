@@ -9,6 +9,7 @@ from . import VERSION, aviso_ia
 from .almacen import TIEMPOS, Ajustes, Secretos
 from .boveda import CONFIG
 from .bovedas import GestorBovedas, buscar_cryptomator
+from .deteccion import paises
 from .formatos import EXTENSIONES
 from .trabajo import Servicio
 
@@ -46,7 +47,7 @@ class Api:
     def m_inicio(self):
         return {"version": VERSION, "mac": sys.platform == "darwin", "ajustes": self._ver_ajustes(), "bovedas": self._bovedas.lista(),
                 "categorias": self._servicio.categorias(), "mi_lista": self._secretos.datos["mi_lista"], "aviso": self._secretos.error,
-                "tiempos": TIEMPOS, "extensiones": sorted(EXTENSIONES)}
+                "tiempos": TIEMPOS, "paises": paises(), "extensiones": sorted(EXTENSIONES)}
 
     def _ver_ajustes(self):
         return {k: v for k, v in self._ajustes.items() if k != "bovedas"}
@@ -65,6 +66,10 @@ class Api:
             self._ajustes["ultimo_destino"] = ""
         self._ajustes.guardar(**cambios)
         return self._ver_ajustes()
+
+    def m_cambiar_pais(self, pais):
+        self._servicio.cambiar_pais(pais)
+        return {"ajustes": self._ver_ajustes(), "categorias": self._servicio.categorias()}
 
     def m_guardar_mi_lista(self, palabras):
         vistas = list(dict.fromkeys(" ".join(p.split()) for p in palabras if len(p.strip()) > 1))
@@ -155,6 +160,9 @@ class Api:
 
     def m_pagina(self, fuente, n):
         return self._servicio.pagina(fuente, n)
+
+    def m_palabras(self, fuente, n):
+        return self._servicio.palabras(fuente, n)
 
     def m_buscar(self, fuente, terminos, categorias):
         return self._servicio.buscar(fuente, terminos, categorias)

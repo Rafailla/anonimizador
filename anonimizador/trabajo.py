@@ -7,7 +7,7 @@ from pathlib import Path, PurePosixPath
 
 from .boveda import _escribir, es_boveda
 from .bovedas import ruta_libre
-from .deteccion import Detector, Region, prioridad
+from .deteccion import Detector, Region, paises, prioridad
 from .formatos import EXTENSIONES, ErrorFormato, abrir
 from .texto import Sustituidor, clave, etiqueta_segura, patron_valor, plegar
 
@@ -36,7 +36,17 @@ class Servicio:
         return [{"id": c["id"], "nombre": c["nombre"], "activa": propias.get(c["id"], c["activa"])} for c in self.region.categorias.values()]
 
     def _nombre_cat(self, c):
-        return {"mi_lista": "Mi lista", "manual": "Añadido por ti"}.get(c) or self.region.categorias[c]["nombre"]
+        return {"mi_lista": "Mi lista", "manual": "Añadido por ti"}.get(c) or self.region.categorias.get(c, {}).get("nombre", "Otro")
+
+    def cambiar_pais(self, codigo):
+        if codigo not in {p["id"] for p in paises()}:
+            raise ErrorTrabajo("Ese país no está disponible.")
+        with self.cerrojo:
+            if self.progreso["estado"] == "analizando" or any(not d["exportado"] and not d["error"] for d in self.docs.values()):
+                raise ErrorTrabajo("Guarda o descarta los documentos abiertos antes de cambiar de país.")
+            self.region = Region(codigo)
+            self._cache.clear()
+        self.ajustes.guardar(region=codigo)
 
     # ---------- selección ----------
     def elegir_disco(self, rutas):
@@ -152,7 +162,7 @@ class Servicio:
             self.valores.clear()
             self.docs = OrderedDict((str(n), {
                 "id": str(n), "rel": d["rel"], "nombre": d["rel"].rsplit("/", 1)[-1], "ext": Path(d["rel"]).suffix, "fuente": d["fuente"],
-                "error": "", "avisos": [], "imagenes": 0, "quitar_imagenes": self.ajustes["quitar_imagenes"], "revisado": False, "exportado": ""})
+                "error": "", "avisos": [], "imagenes": 0, "quitar_imagenes": self.ajustes["quitar_imagenes"], "exportado": ""})
                 for n, d in enumerate(elegidos))
             self.progreso = {"estado": "analizando", "hechos": 0, "total": len(elegidos)}
         threading.Thread(target=self._analizar, args=(self._ronda,), daemon=True).start()
@@ -248,7 +258,7 @@ class Servicio:
     def trabajo(self):
         with self.cerrojo:
             return {"progreso": dict(self.progreso), "version": self.version, "docs": [
-                {k: d[k] for k in ("id", "rel", "nombre", "ext", "error", "avisos", "imagenes", "quitar_imagenes", "revisado", "exportado")} |
+                {k: d[k] for k in ("id", "rel", "nombre", "ext", "error", "avisos", "imagenes", "quitar_imagenes", "exportado")} |
                 {"boveda": d["fuente"].get("id")} for d in self.docs.values()]}
 
     def datos_doc(self, i):
@@ -258,16 +268,13 @@ class Servicio:
                     "etiqueta": v["etiqueta"], "otros": len(v["docs"]) - 1} for k, v in self.valores.items() if i in v["docs"]]
         return sorted(sal, key=lambda x: (not x["dudoso"], x["categoria"]))
 
-    def _cambio(self, docs):
+    def _cambio(self):
         self.version += 1
-        for i in docs:
-            if i in self.docs and not self.docs[i]["exportado"]:
-                self.docs[i]["revisado"] = False
 
     def cambiar_dato(self, k, activo):
         with self.cerrojo:
             self.valores[k]["activo"] = bool(activo)
-            self._cambio(self.valores[k]["docs"])
+            self._cambio()
 
     def anadir_dato(self, i, texto):
         texto = " ".join(texto.split())
@@ -280,22 +287,19 @@ class Servicio:
                 self.valores[k]["activo"] = True
             else:
                 prueba = Sustituidor([(texto, "")])
-                if not any(prueba.buscar(t) for t in self._abrir({"tipo": "trabajo", "doc": i, "lado": "original"}).unidades()):
+                sale = lambda j: any(prueba.buscar(t) for t in self._abrir({"tipo": "trabajo", "doc": j, "lado": "original"}).unidades())
+                if not sale(i):
                     raise ErrorTrabajo("Ese texto no aparece en este documento como palabra completa.")
                 self.valores[k] = {"texto": texto, "categoria": "manual", "dudoso": False, "origen": "mi_lista", "activo": True,
-                                   "docs": set(self.docs), "etiqueta": self._etiqueta(texto, "manual"), "de": None}
-            self._cambio(self.valores[k]["docs"])
+                                   "docs": {i} | {j for j, d in self.docs.items() if j != i and not d["error"] and sale(j)}, "etiqueta": self._etiqueta(texto, "manual"), "de": None}
+            self._cambio()
 
     def marcar(self, i, campo, valor):
         with self.cerrojo:
             d = self._doc(i)
-            if campo == "revisado":
-                if d["error"]:
-                    raise ErrorTrabajo(d["error"])
-                d["revisado"] = bool(valor)
-            elif campo == "quitar_imagenes":
+            if campo == "quitar_imagenes":
                 d["quitar_imagenes"] = bool(valor)
-                self._cambio([i])
+                self._cambio()
 
     def texto_para_ia(self, i):
         """Texto del resultado en orden de lectura, con cada etiqueta en su sitio."""
@@ -315,7 +319,7 @@ class Servicio:
             sust = self.sustituidor()
             self.secretos.guardar()  # antes de escribir, para poder recuperar siempre
             for d in self.docs.values():
-                if not d["revisado"] or d["exportado"] or d["error"]:
+                if d["exportado"] or d["error"]:
                     continue
                 try:
                     datos = self._resultado(d)
@@ -361,6 +365,11 @@ class Servicio:
         with self.cerrojo:  # la librería de PDF no admite uso simultáneo
             return d.imagen(int(n))
 
+    def palabras(self, f, n):
+        d = self._abrir(f)
+        with self.cerrojo:
+            return d.palabras(int(n)) if hasattr(d, "palabras") else []
+
     @staticmethod
     def _marca(d, lugar, ini, fin, clase):
         m = {"en": lugar, "ini": ini, "fin": fin, "clase": clase}
@@ -371,9 +380,17 @@ class Servicio:
     def _marcas_trabajo(self, f, d):
         with self.cerrojo:
             if f["lado"] == "original":
-                s = Sustituidor([(v["texto"], k) for k, v in self.valores.items()])
-                return [self._marca(d, i, a, b, "dato" if self.valores[k]["activo"] else "visible") for i, t in d.textos() for a, b, k in s.buscar(t) if k in self.valores]
-            return [self._marca(d, i, m.start(), m.end(), "etiqueta") for i, t in d.textos() for m in self._re_etiquetas().finditer(t)]
+                ocultos = Sustituidor([(v["texto"], k) for k, v in self.valores.items() if v["activo"]], self._intactos()).buscar
+            else:
+                ocultos = lambda t: [(m.start(), m.end(), None) for m in self._re_etiquetas().finditer(t)]
+            sugeridos = Sustituidor([(v["texto"], k) for k, v in self.valores.items() if not v["activo"]])
+            sal = []
+            for i, t in d.textos():
+                hechos = ocultos(t)
+                libres = [x for x in sugeridos.buscar(t) if all(x[1] <= a or x[0] >= b for a, b, _ in hechos)]
+                sal += [self._marca(d, i, a, b, c) | {"clave": k} for a, b, k, c in
+                        sorted([(*x, "dato") for x in hechos] + [(*x, "sugerido") for x in libres])]
+            return sal
 
     def _re_etiquetas(self, cats=None):
         bases = {c["etiqueta"] for c in self.region.categorias.values() if cats is None or c["id"] in cats}

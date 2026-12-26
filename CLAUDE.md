@@ -3,7 +3,7 @@
 App de escritorio (Windows y Mac) que anonimiza documentos en local. Python 3.12 + pywebview, interfaz en HTML/JS sin librerías externas.
 
 ## Mapa
-- `anonimizador/config/regiones/es.json`: reglas de España. Otro país = otro archivo. Nada regional en el código.
+- `anonimizador/config/regiones/`: `es.json` (España) y `ad.json` (Andorra, hereda de `es`). Otro país = otro archivo. Nada regional en el código.
 - `deteccion.py`: reglas > instituciones > contexto > modelo spaCy > nombres de pila. Un nombre necesita indicios (listas y vectores del modelo); lo dudoso se enseña sin marcar. `texto.py`: comparación y sustitución.
 - `formatos/`: `pdf.py`, `ooxml.py` (Word y Excel editando el XML), `plano.py`. Misma interfaz, descrita en `__init__.py`.
 - `boveda.py`: formato Cryptomator 8. `bovedas.py`: varias carpetas, cierre automático, convertir.
@@ -14,7 +14,7 @@ App de escritorio (Windows y Mac) que anonimiza documentos en local. Python 3.12
 ## Reglas que no se rompen
 1. Ninguna conexión a internet desde la app.
 2. Nunca se modifica un original. Nunca se sobrescribe un archivo.
-3. Nada se exporta sin revisar, y toda copia se reabre y se comprueba (`restos`). Si queda algo, no se guarda.
+3. Al guardar siempre se avisa de que hay que revisar, y toda copia se reabre y se comprueba (`restos`). Si queda algo, no se guarda.
 4. Nada de datos personales en registros ni en mensajes de error.
 5. El texto de documentos entra en la interfaz como texto, nunca como HTML.
 6. No cambiar `boveda.py` sin comprobar que Cryptomator abre la carpeta y al revés.
