@@ -29,12 +29,16 @@ def patron_valor(valor: str) -> str:
 class Sustituidor:
     """Encuentra y sustituye un conjunto de valores en cualquier texto."""
 
-    def __init__(self, pares):
+    def __init__(self, pares, intactos=()):
         # pares: iterable de (valor, etiqueta). Los más largos ganan.
+        # intactos: textos que se dejan enteros aunque contengan un valor («Colegio San José»).
         unicos = {}
         for valor, etiqueta in pares:
             if clave(valor):
                 unicos.setdefault(clave(valor), (valor, etiqueta))
+        for valor in intactos:
+            if clave(valor):
+                unicos.setdefault(clave(valor), (valor, None))
         self.pares = sorted(unicos.values(), key=lambda p: -len(p[0]))
         self.etiquetas = {clave(v): e for v, e in self.pares}
         self._re = re.compile("|".join(patron_valor(v) for v, _ in self.pares)) if self.pares else None
@@ -45,7 +49,9 @@ class Sustituidor:
             return []
         hallados = []
         for m in self._re.finditer(plegar(texto)):
-            hallados.append((m.start(), m.end(), self.etiquetas.get(clave(m.group()), "[OCULTO]")))
+            etiqueta = self.etiquetas.get(clave(m.group()), "[OCULTO]")
+            if etiqueta is not None:
+                hallados.append((m.start(), m.end(), etiqueta))
         return hallados
 
     def aplicar(self, texto, transformar=lambda e: e):

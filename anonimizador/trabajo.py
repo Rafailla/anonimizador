@@ -172,10 +172,11 @@ class Servicio:
                     d["error"] = doc.bloqueo
                 else:
                     hs = [h for u in unidades for h in det.detectar(u)] + det.detectar(_separar(d["rel"]))
-                    personas = [h.texto for h in hs if h.categoria == "persona" and len(h.texto.split()) > 1]
+                    personas = [h.texto for h in hs if h.categoria == "persona" and h.fuerte]
+                    instituciones = [h.texto for h in hs if h.categoria == "institucion"]
                     for h in hs:
-                        self._sumar(crudo, h.texto, h.categoria, h.dudoso, h.origen, d["id"])
-                    for texto, de in det.parciales(unidades, personas):
+                        self._sumar(crudo, h.texto, h.categoria, h.dudoso, h.origen, d["id"], None, h.fuerte, h.flojo)
+                    for texto, de in det.parciales(unidades, personas, instituciones):
                         self._sumar(crudo, texto, "persona", True, "parcial", d["id"], de)
             except Exception as e:
                 d["error"] = str(e) if type(e).__module__.startswith("anonimizador") else "No se puede leer este archivo."
@@ -188,16 +189,17 @@ class Servicio:
             self.version += 1
             self.progreso["estado"] = "listo"
 
-    def _sumar(self, crudo, texto, categoria, dudoso, origen, doc, de=None):
+    def _sumar(self, crudo, texto, categoria, dudoso, origen, doc, de=None, fuerte=False, flojo=False):
         menores = {c for c, x in self.region.categorias.items() if not x["activa"]}
         k = clave(texto)
         v = crudo.get(k)
         if v is None:
-            crudo[k] = {"texto": " ".join(texto.split()), "categoria": categoria, "dudoso": dudoso, "origen": origen, "docs": {doc}, "de": de}
+            crudo[k] = {"texto": " ".join(texto.split()), "categoria": categoria, "dudoso": dudoso, "origen": origen, "docs": {doc}, "de": de, "fuerte": fuerte, "flojo": flojo}
         else:
             v["docs"].add(doc)
-            if prioridad(origen, categoria in menores) < prioridad(v["origen"], v["categoria"] in menores):
-                v.update(categoria=categoria, dudoso=dudoso, origen=origen, de=de)
+            v["flojo"] = v["flojo"] and flojo
+            if prioridad(origen, categoria in menores, fuerte) < prioridad(v["origen"], v["categoria"] in menores, v["fuerte"]):
+                v.update(fuerte=fuerte, categoria=categoria, dudoso=dudoso, origen=origen, de=de)
 
     def _etiquetar(self, crudo):
         activas = {c["id"]: c["activa"] for c in self.categorias()}
@@ -213,10 +215,12 @@ class Servicio:
                     cabe = {e for p, e in completas if partes < p}
                     if len(cabe) == 1:
                         etiqueta = cabe.pop()
+                    if cabe or etiqueta:
+                        v["flojo"] = False  # «Rosa» sola, cuando ya consta Rosa Díaz
                 etiqueta = etiqueta or self._etiqueta(v["texto"], c)
                 completas.append((partes, etiqueta))
             crudo[k]["etiqueta"] = etiqueta or self._etiqueta(v["texto"], c)
-            crudo[k]["activo"] = activas.get(c, True)
+            crudo[k]["activo"] = activas.get(c, True) and not v["flojo"]
         for k, v in crudo.items():
             self.valores[k] = v
 
@@ -231,7 +235,12 @@ class Servicio:
         return self.docs[i]
 
     def sustituidor(self):
-        return Sustituidor([(v["texto"], v["etiqueta"]) for v in self.valores.values() if v["activo"]])
+        return Sustituidor([(v["texto"], v["etiqueta"]) for v in self.valores.values() if v["activo"]], self._intactos())
+
+    def _intactos(self):
+        """Instituciones que se dejan como están, salvo que lleven dentro el nombre completo de una persona del trabajo."""
+        personas = Sustituidor([(v["texto"], "") for v in self.valores.values() if v["activo"] and (v.get("fuerte") or v["origen"] == "mi_lista")])
+        return [v["texto"] for v in self.valores.values() if v["categoria"] == "institucion" and not v["activo"] and not personas.buscar(v["texto"])]
 
     def _resultado(self, d):
         return self._original(d["fuente"]).anonimizar(self.sustituidor(), d["quitar_imagenes"])
@@ -326,19 +335,21 @@ class Servicio:
             quedan = any(not d["exportado"] and not d["error"] for d in self.docs.values())
         if self.ajustes["recordar_destino"]:
             self.ajustes.guardar(ultimo_destino=str(destino))
+        cerradas = []
         if not quedan:
-            self.bovedas.cerrar_tareas({d["fuente"].get("id") for d in self.docs.values()} - {None})
-        return {"hechos": hechos, "fallos": fallos, "quedan": quedan}
+            cerradas = self.bovedas.cerrar_tareas({d["fuente"].get("id") for d in self.docs.values()} - {None}, True)
+        return {"hechos": hechos, "fallos": fallos, "quedan": quedan, "cerradas": cerradas, "destino": str(destino)}
 
     def descartar(self):
         with self.cerrojo:
             ids = {d["fuente"].get("id") for d in self.docs.values()} | {self.seleccion and self.seleccion["boveda"]}
+            guardado = any(d["exportado"] for d in self.docs.values())
             self._ronda += 1
             self.docs, self.seleccion = OrderedDict(), None
             self.valores.clear()
             self._cache.clear()
             self.progreso = {"estado": "inactivo", "hechos": 0, "total": 0}
-        self.bovedas.cerrar_tareas(ids - {None})
+        return self.bovedas.cerrar_tareas(ids - {None}, guardado)
 
     # ---------- visor ----------
     def ver(self, f):

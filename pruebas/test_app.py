@@ -236,3 +236,32 @@ def test_proteger_de_la_ia(api, tmp_path, monkeypatch):
     f.write_text("{ roto")
     assert "error" in api.llamar("bloquear_claude_code") and f.read_text() == "{ roto"
     assert aviso_ia.reglas([{"ruta": "C:\\Users\\ana\\Casa"}])[0] == "Read(//c/Users/ana/Casa/**)"
+
+
+@pytest.mark.parametrize("texto", ["Colegio San José", "Hospital Virgen del Rocío", "Consejería de Educación", "Titular: Banco Santander", "Certificado de Retenciones",
+                                   "Horario de Atención", "Santiago de Compostela", "El Hospital Clínico San Carlos", "Colegio Miguel Hernández"])
+def test_instituciones_y_palabras_no_son_personas(texto):
+    assert "persona" not in {h.categoria for h in Detector(Region()).detectar(texto)}
+
+
+@pytest.mark.parametrize("texto,nombre", [
+    ("La empresa Telefónica comunicó a Pedro Sánchez Lara la baja.", "Pedro Sánchez Lara"), ("Banco Santander Laura Gómez Prieto", "Laura Gómez Prieto"),
+    ("Colegio San José Nerea Olmo Prado", "Nerea Olmo Prado"), ("Firmado por Wei Zhang", "Wei Zhang"), ("Nombre: Popescu Ionescu", "Popescu Ionescu")])
+def test_nombres_junto_a_instituciones(texto, nombre):
+    assert nombre in {h.texto for h in Detector(Region()).detectar(texto) if h.categoria == "persona" and not h.flojo}
+
+
+def test_institucion_se_queda_y_la_carpeta_se_cierra(api, tmp_path):
+    (tmp_path / "Notas").mkdir()
+    (tmp_path / "Notas" / "a.txt").write_text("Laura Gómez Prieto estudió en el Colegio San José.\nLa tutora habló con José.\nFirmado: Miguel Hernández Gil, del Colegio Miguel Hernández Gil", "utf-8")
+    i = ok(api.llamar("boveda_crear", {"donde": str(tmp_path), "nombre": "S", "clave": "una clave larga"}))["id"]  # abierta a mano
+    api._bovedas.importar(i, [str(tmp_path / "Notas")])
+    ok(api.llamar("elegir_boveda", {"id": i}))
+    analizar(api)
+    ok(api.llamar("marcar", {"doc": "0", "campo": "revisado", "valor": True}))
+    (tmp_path / "salida").mkdir()
+    r = ok(api.llamar("exportar", {"destino": str(tmp_path / "salida")}))
+    copia = Path(r["hechos"][0]["ruta"]).read_text("utf-8")
+    assert "Colegio San José" in copia and "habló con José" not in copia and "Laura" not in copia
+    assert "Hernández" not in copia  # el nombre completo de una persona se oculta también dentro de una institución
+    assert r["cerradas"] == ["S"] and not ok(api.llamar("estado"))["bovedas"][0]["abierta"]

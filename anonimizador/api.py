@@ -147,7 +147,7 @@ class Api:
         return self._servicio.exportar(destino)
 
     def m_descartar(self):
-        self._servicio.descartar()
+        return self._servicio.descartar()
 
     # ---------- visor ----------
     def m_ver(self, fuente):

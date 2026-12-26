@@ -112,12 +112,15 @@ class GestorBovedas:
         for i in list(self.abiertas):
             self.cerrar(i)
 
-    def cerrar_tareas(self, ids):
-        """Al terminar un trabajo se cierran las que la app abrió para él."""
+    def cerrar_tareas(self, ids, guardado=False):
+        """Al terminar un trabajo se cierran sus carpetas. Si no se guardó nada, solo las que la app abrió para él."""
+        cerradas = []
         if self.ajustes["cerrar_al_terminar"]:
             for i in ids:
-                if self.abiertas.get(i, {}).get("tarea"):
+                if i in self.abiertas and (guardado or self.abiertas[i]["tarea"]):
                     self.cerrar(i)
+                    cerradas.append(self._info(i)["nombre"])
+        return cerradas
 
     # ---------- cierre automático ----------
     def vigilar(self):
