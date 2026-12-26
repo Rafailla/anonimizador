@@ -4,18 +4,18 @@
 #endif
 [Setup]
 AppId={{6E2B7C1E-52D0-4E0C-9C35-6E0F4A8B7D11}
-AppName=Anonimizador
+AppName=preservatIAs
 AppVersion={#Version}
-DefaultDirName={autopf}\Anonimizador
-DefaultGroupName=Anonimizador
+DefaultDirName={autopf}\preservatIAs
+DefaultGroupName=preservatIAs
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\salida
-OutputBaseFilename=Anonimizador-{#Version}-windows
+OutputBaseFilename=preservatIAs-{#Version}-windows
 SetupIconFile=icono.ico
-UninstallDisplayIcon={app}\Anonimizador.exe
+UninstallDisplayIcon={app}\preservatIAs.exe
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -26,10 +26,15 @@ CloseApplications=yes
 Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 [Tasks]
 Name: "escritorio"; Description: "{cm:CreateDesktopIcon}"
+[InstallDelete]
+; Restos del nombre anterior de la app
+Type: files; Name: "{app}\Anonimizador.exe"
+Type: files; Name: "{autoprograms}\Anonimizador.lnk"
+Type: files; Name: "{autodesktop}\Anonimizador.lnk"
 [Files]
-Source: "..\dist\Anonimizador\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "..\dist\preservatIAs\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 [Icons]
-Name: "{autoprograms}\Anonimizador"; Filename: "{app}\Anonimizador.exe"
-Name: "{autodesktop}\Anonimizador"; Filename: "{app}\Anonimizador.exe"; Tasks: escritorio
+Name: "{autoprograms}\preservatIAs"; Filename: "{app}\preservatIAs.exe"
+Name: "{autodesktop}\preservatIAs"; Filename: "{app}\preservatIAs.exe"; Tasks: escritorio
 [Run]
-Filename: "{app}\Anonimizador.exe"; Description: "{cm:LaunchProgram,Anonimizador}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\preservatIAs.exe"; Description: "{cm:LaunchProgram,preservatIAs}"; Flags: nowait postinstall skipifsilent

@@ -1,0 +1,428 @@
+{
+ "revisado": "diciembre de 2026",
+ "preguntas": [
+  "¿Qué puede ver?",
+  "¿Qué puede recordar?",
+  "¿Qué puede hacer en tu nombre?",
+  "¿Adónde envía tus datos?",
+  "¿Afecta a otras personas?"
+ ],
+ "secciones": [
+  {
+   "id": "chat",
+   "titulo": "Chats de IA",
+   "que": "ChatGPT, Claude, Gemini o Copilot responden a lo que escribes o adjuntas. Todo eso sale de tu equipo y se procesa en los servidores de la empresa.",
+   "filas": [
+    {
+     "nombre": "Lo que escribes",
+     "detalle": "Mensajes y preguntas",
+     "riesgo": "Nombre, DNI, dirección, salud o dinero quedan guardados en una cuenta de internet. Si alguien entra en ella, lo lee todo.",
+     "atencion": "La AEPD pide no compartir datos que te identifiquen, ni información médica, financiera o contractual. Activa la verificación en dos pasos.",
+     "partido": "Pregunta sin nombres: «una persona de 45 años con contrato temporal». La respuesta sirve igual."
+    },
+    {
+     "nombre": "Documentos adjuntos",
+     "detalle": "Nóminas, contratos, informes",
+     "riesgo": "Un PDF lleva más de lo que ves: tu IBAN, tu número de la Seguridad Social y datos de otras personas.",
+     "atencion": "Mira también cabeceras, pies de página, firmas y anexos.",
+     "partido": "Anonimízalo antes con esta app. Después pide un resumen, una comparación o una explicación en lenguaje sencillo."
+    },
+    {
+     "nombre": "Entrenamiento",
+     "detalle": "Usar tus chats para mejorar la IA",
+     "riesgo": "Lo que ya se ha usado para entrenar no se puede retirar después.",
+     "atencion": "Busca en Privacidad o Control de datos la opción de mejorar el modelo y apágala. Pulsar «me gusta» puede enviar la conversación aunque esté apagada.",
+     "partido": "Las cuentas de empresa suelen tener condiciones más estrictas. Pregunta en tu trabajo cuál debes usar."
+    },
+    {
+     "nombre": "Memoria",
+     "detalle": "Lo que recuerda entre chats",
+     "riesgo": "Puede mezclar temas: algo de salud que contaste una vez puede aparecer en una consulta de trabajo.",
+     "atencion": "Revisa la lista de recuerdos y borra lo que sobre. Borrar un chat no siempre borra lo que aprendió de él.",
+     "partido": "Déjale recordar cosas sin riesgo: tu idioma, el tono que te gusta o cómo quieres las tablas."
+    },
+    {
+     "nombre": "Enlaces para compartir",
+     "detalle": "Botón «Compartir» de un chat",
+     "riesgo": "Un enlace público puede acabar en un buscador. Ha pasado con chats compartidos de ChatGPT, Grok y Claude.",
+     "atencion": "Borrar el chat no siempre quita el enlace. Revisa tus chats compartidos en los ajustes.",
+     "partido": "Copia solo la parte útil y envíala tú por correo o mensaje."
+    },
+    {
+     "nombre": "Respuestas inventadas",
+     "detalle": "Datos, citas y leyes falsas",
+     "riesgo": "Puede inventar con total seguridad. En Canarias, un tribunal multó a un abogado por citar 48 sentencias falsas que le sugirió una IA.",
+     "atencion": "Comprueba nombres, cifras, fechas y leyes en la fuente original.",
+     "partido": "Pídele que indique de dónde sale cada dato y qué no sabe. Es muy buena para ordenar ideas y hacer borradores."
+    }
+   ],
+   "fuentes": [
+    "aepd_decalogo",
+    "entrenamiento",
+    "chats_claude",
+    "chats_chatgpt",
+    "tsj_canarias"
+   ]
+  },
+  {
+   "id": "conectores",
+   "titulo": "Conectores",
+   "que": "Un conector une la IA con otra cuenta tuya: correo, nube, calendario… Con él puede buscar, leer y a veces escribir allí sin que copies nada. Ve lo mismo que ves tú.",
+   "filas": [
+    {
+     "nombre": "Correo",
+     "detalle": "Gmail, Outlook",
+     "riesgo": "Tu correo abre todo lo demás: ahí llegan los códigos y los cambios de contraseña. Un mensaje recibido puede llevar órdenes ocultas para la IA.",
+     "atencion": "Da permiso de lectura y de borradores, no de envío. No elijas «permitir siempre» para enviar, reenviar o borrar.",
+     "partido": "«Resume los correos sin responder de esta semana y prepárame borradores». Tú los lees y los envías."
+    },
+    {
+     "nombre": "Archivos en la nube",
+     "detalle": "Google Drive, OneDrive, Dropbox",
+     "riesgo": "Puede leer también lo que otros comparten contigo. En 2025 unos investigadores sacaron claves de un Drive con un documento que tenía texto invisible.",
+     "atencion": "Desconfía de documentos de desconocidos. Si puedes, conecta solo una carpeta y no toda la nube.",
+     "partido": "Pregunta a tus propios documentos: «¿en qué contrato aparece esta cláusula?». Usa una carpeta con copias anónimas."
+    },
+    {
+     "nombre": "Calendario",
+     "detalle": "Google Calendar, Outlook",
+     "riesgo": "Cuenta dónde estás, con quién y cuándo tu casa está vacía. Una invitación de un desconocido también puede traer órdenes ocultas.",
+     "atencion": "Las citas médicas y los nombres de otras personas también son datos sensibles. Rechaza las invitaciones que no conozcas.",
+     "partido": "«Busca tres huecos de una hora la semana que viene». Crea tú la cita, o confírmala antes."
+    },
+    {
+     "nombre": "Chats de equipo",
+     "detalle": "Slack, Teams",
+     "riesgo": "Lee mensajes de compañeros que no han dado permiso. Un resumen puede sacar algo de un canal privado.",
+     "atencion": "Pregunta si tu empresa lo permite. No conectes canales de personal, salud o clientes.",
+     "partido": "Ponte al día después de vacaciones: decisiones tomadas, tareas a tu nombre y fechas."
+    },
+    {
+     "nombre": "Notas y tareas",
+     "detalle": "Notion, Trello, Todoist",
+     "riesgo": "Mucha gente guarda contraseñas o números de cuenta en sus notas.",
+     "atencion": "Antes de conectar, busca «contraseña», «PIN» e «IBAN» en tus notas y pásalos a un gestor de contraseñas.",
+     "partido": "Convierte el acta de una reunión en tareas con fecha y persona responsable."
+    },
+    {
+     "nombre": "Banco, pagos y compras",
+     "detalle": "Tiendas, facturas, inversión",
+     "riesgo": "Un error o un engaño puede acabar en un pago real, difícil de recuperar.",
+     "atencion": "Que nunca pague ni confirme sin ti. No le des tarjetas, claves ni códigos SMS.",
+     "partido": "Descarga los movimientos, anonimízalos y pídele que agrupe gastos o detecte recibos repetidos."
+    },
+    {
+     "nombre": "Conectores de otros autores",
+     "detalle": "Servidores MCP, complementos",
+     "riesgo": "Un complemento falso puede copiar todo lo que pasa por él. En 2025, uno llamado postmark-mcp enviaba en secreto una copia de cada correo a su autor.",
+     "atencion": "Instala solo los oficiales del servicio o de la propia IA. Una actualización también puede cambiar lo que hace.",
+     "partido": "Empieza por el directorio oficial de tu IA. Cada tres meses quita los que no uses."
+    }
+   ],
+   "fuentes": [
+    "aepd_agentes",
+    "google_claude",
+    "zenity",
+    "echoleak",
+    "postmark"
+   ]
+  },
+  {
+   "id": "archivos",
+   "titulo": "Archivos y carpetas",
+   "que": "Algunas apps de IA trabajan sobre carpetas de tu equipo, como Claude Cowork, Claude Code, Codex o Gemini CLI. Pueden leer, crear, cambiar y borrar archivos. Lo que leen se envía a la empresa de la IA.",
+   "filas": [
+    {
+     "nombre": "Una carpeta concreta",
+     "detalle": "Creada para esa tarea",
+     "riesgo": "",
+     "atencion": "Comprueba qué hay dentro y en sus subcarpetas antes de dar acceso.",
+     "partido": "Es la mejor forma de empezar. Mete solo copias y di qué resultado quieres y dónde guardarlo."
+    },
+    {
+     "nombre": "Documentos, Escritorio o Descargas",
+     "detalle": "La carpeta de usuario entera",
+     "riesgo": "Ahí está todo: DNI escaneado, nóminas, fotos y datos de tu familia. La IA puede abrirlo aunque no lo necesite.",
+     "atencion": "«Solo lee» no significa «no sale de tu equipo». Quita el acceso cuando termines.",
+     "partido": ""
+    },
+    {
+     "nombre": "Cambiar y borrar",
+     "detalle": "Ordenar, renombrar, limpiar",
+     "riesgo": "Hay casos publicados de IA que han borrado por error un disco o la carpeta personal entera. Lo que se borra con comandos no suele pasar por la papelera.",
+     "atencion": "Pide primero la lista de cambios y apruébala. Ten una copia de seguridad en un disco desconectado.",
+     "partido": "«Propón cómo ordenar estos 300 archivos, sin mover nada». Si te convence, que lo haga sobre una copia."
+    },
+    {
+     "nombre": "Carpetas sincronizadas",
+     "detalle": "OneDrive, iCloud, Dropbox",
+     "riesgo": "Un borrado se repite en todos tus equipos en segundos.",
+     "atencion": "Mira cuántos días guarda tu nube los archivos borrados y si tiene historial de versiones.",
+     "partido": "Trabaja en una carpeta fuera de la nube y sube solo el resultado final."
+    },
+    {
+     "nombre": "Contraseñas y claves",
+     "detalle": "Bitwarden exportado, archivos .env, llaves",
+     "riesgo": "Una clave leída por la IA debes darla por conocida. Quien la tenga puede entrar en tus cuentas.",
+     "atencion": "No guardes contraseñas en Word, Excel ni notas. Si una clave se ha leído, cámbiala.",
+     "partido": "Pídele que te explique cómo crear contraseñas seguras, sin darle ninguna real."
+    },
+    {
+     "nombre": "Tus carpetas seguras",
+     "detalle": "Las de esta app",
+     "riesgo": "Mientras están abiertas en otro programa como una unidad, cualquier programa puede leerlas.",
+     "atencion": "Ciérralas antes de usar una IA con acceso a tu equipo.",
+     "partido": "Guarda ahí los originales y da a la IA solo la carpeta de copias anónimas."
+    }
+   ],
+   "fuentes": [
+    "cowork",
+    "antigravity",
+    "borrado_claude",
+    "aepd_agentes"
+   ]
+  },
+  {
+   "id": "sistema",
+   "titulo": "El ordenador entero",
+   "que": "Con el control del equipo, la IA mira tu pantalla con capturas, mueve el ratón, escribe y ejecuta comandos. Puede hacer casi lo mismo que tú delante del teclado.",
+   "filas": [
+    {
+     "nombre": "Ver la pantalla",
+     "detalle": "Capturas continuas",
+     "riesgo": "Capta todo lo que esté a la vista: avisos de WhatsApp, el banco abierto en otra ventana o un correo.",
+     "atencion": "Cierra lo que no haga falta y activa «No molestar» antes de empezar.",
+     "partido": "Enséñale solo la ventana con el error y pregunta qué significa y cómo se arregla."
+    },
+    {
+     "nombre": "Ratón y teclado",
+     "detalle": "Usar tus programas",
+     "riesgo": "Actúa con tus cuentas ya abiertas. Un clic mal dado puede enviar un mensaje o aceptar unas condiciones.",
+     "atencion": "Quédate delante y aprende cómo se detiene. Confirma tú todo lo que tenga consecuencias.",
+     "partido": "Tareas repetitivas y fáciles de deshacer, como pasar datos de un formulario a una hoja de cálculo."
+    },
+    {
+     "nombre": "Comandos",
+     "detalle": "PowerShell, Terminal",
+     "riesgo": "Un solo comando puede borrar una carpeta, cambiar la configuración o descargar un programa.",
+     "atencion": "No apruebes lo que no entiendas. Pregunta: «¿qué hace, qué cambia y cómo se deshace?».",
+     "partido": "Usa el modo aislado si lo tiene. Es muy buena para explicar errores y preparar pasos que tú revisas."
+    },
+    {
+     "nombre": "Administrador",
+     "detalle": "Avisos de Windows y contraseña del Mac",
+     "riesgo": "Con permiso de administrador puede cambiar todo el sistema, también el antivirus.",
+     "atencion": "Si aparece ese aviso y no sabes por qué, di que no. No escribas tu contraseña en el chat.",
+     "partido": ""
+    },
+    {
+     "nombre": "Aprobar todo",
+     "detalle": "«Permitir siempre», modo automático",
+     "riesgo": "Quita el último control: el tuyo. Si un texto engaña a la IA, nadie lo para.",
+     "atencion": "Si te cansas de aceptar avisos, reduce el acceso, no la vigilancia.",
+     "partido": "Permite siempre solo lo que no cambia nada, como leer dentro de una carpeta de copias."
+    },
+    {
+     "nombre": "Un equipo o usuario aparte",
+     "detalle": "Máquina virtual, segunda cuenta",
+     "riesgo": "",
+     "atencion": "Entra sin tus cuentas personales ni tu gestor de contraseñas.",
+     "partido": "Los fabricantes recomiendan un entorno separado con pocos permisos. Si algo sale mal, se borra y listo."
+    }
+   ],
+   "fuentes": [
+    "control_equipo",
+    "claude_code",
+    "cowork",
+    "antigravity"
+   ]
+  },
+  {
+   "id": "navegador",
+   "titulo": "Navegador",
+   "que": "Los navegadores con IA y sus extensiones leen la página y pueden hacer clic, rellenar y comprar. Actúan con las sesiones que tengas abiertas.",
+   "filas": [
+    {
+     "nombre": "Leer páginas",
+     "detalle": "Resumir, comparar, traducir",
+     "riesgo": "Una web puede esconder órdenes para la IA en texto que tú no ves. Ninguna IA es inmune.",
+     "atencion": "Si propone algo que no has pedido, para y cierra la pestaña.",
+     "partido": "Compara tarifas, resume artículos largos y saca los requisitos de un trámite."
+    },
+    {
+     "nombre": "Sesiones abiertas",
+     "detalle": "Banco, correo, Administración",
+     "riesgo": "Si entras en tu banco, la IA también está dentro.",
+     "atencion": "Usa un perfil del navegador distinto para la IA, sin sesiones guardadas.",
+     "partido": ""
+    },
+    {
+     "nombre": "Formularios y compras",
+     "detalle": "Reservas, trámites, pedidos",
+     "riesgo": "Puede aceptar condiciones, poner un dato equivocado o pagar otra cosa.",
+     "atencion": "Revisa importe, fecha y destinatario. El último clic es tuyo.",
+     "partido": "Que rellene lo pesado y se detenga antes de enviar."
+    },
+    {
+     "nombre": "Extensiones de IA",
+     "detalle": "Correctores, resumidores",
+     "riesgo": "«Leer y cambiar todos tus datos en todos los sitios» incluye tu banco y tu historia clínica.",
+     "atencion": "Mira el autor y los permisos. En los ajustes, limita la extensión a los sitios que elijas.",
+     "partido": "Actívala solo al hacer clic y quita las que no uses."
+    }
+   ],
+   "fuentes": [
+    "navegador",
+    "aepd_agentes"
+   ]
+  },
+  {
+   "id": "voz",
+   "titulo": "Fotos, voz y reuniones",
+   "que": "La IA lee texto en fotos, transcribe audio, toma notas en reuniones y crea voces e imágenes que parecen reales.",
+   "filas": [
+    {
+     "nombre": "Fotos de documentos",
+     "detalle": "DNI, recetas, cartas",
+     "riesgo": "Una foto del DNI sirve para suplantarte. La imagen suele llevar también la fecha y el lugar.",
+     "atencion": "Tapa los datos antes de hacer la foto. Dibujar encima con un rotulador del móvil a veces se puede quitar.",
+     "partido": "Copia solo el párrafo que no entiendes y pide que te lo explique."
+    },
+    {
+     "nombre": "Grabar reuniones",
+     "detalle": "Notas automáticas, transcripción",
+     "riesgo": "Grabas la voz y las palabras de otras personas. El texto queda en otra empresa.",
+     "atencion": "Avisa antes de grabar y pide permiso. No lo uses en citas médicas ni en temas de personal sin acuerdo.",
+     "partido": "Acuerda un resumen con decisiones y tareas, y borra el audio después."
+    },
+    {
+     "nombre": "Fotos de otras personas",
+     "detalle": "Sobre todo de menores",
+     "riesgo": "Una foto subida puede servir para crear imágenes falsas.",
+     "atencion": "La AEPD pide no usar imágenes de otras personas, y menos de menores.",
+     "partido": "Usa dibujos o fotos en las que no se reconozca a nadie."
+    },
+    {
+     "nombre": "Voces y vídeos falsos",
+     "detalle": "Estafas con IA",
+     "riesgo": "Con unos segundos de audio se puede imitar la voz de tu familia para pedir dinero con urgencia.",
+     "atencion": "Cuelga y llama tú al número de siempre. En España, INCIBE ayuda gratis en el 017.",
+     "partido": "Acuerda hoy una palabra clave con tu familia. Es lo que recomienda INCIBE."
+    }
+   ],
+   "fuentes": [
+    "aepd_decalogo",
+    "incibe_voz"
+   ]
+  },
+  {
+   "id": "trabajo",
+   "titulo": "Trabajo y decisiones importantes",
+   "que": "La IA redacta, resume y aconseja muy rápido. Pero no responde por el resultado: respondes tú.",
+   "filas": [
+    {
+     "nombre": "Datos de clientes o pacientes",
+     "detalle": "Expedientes, listados, informes",
+     "riesgo": "Pegarlos en un chat puede ser una brecha de datos personales, con consecuencias para ti y tu empresa.",
+     "atencion": "Usa solo herramientas aprobadas por tu organización. Quitar el nombre no basta si el resto permite saber quién es.",
+     "partido": "Con copias anónimas puedes pedir resúmenes, modelos de carta o comparaciones."
+    },
+    {
+     "nombre": "Salud, leyes y dinero",
+     "detalle": "Consejos personales",
+     "riesgo": "Puede sonar experta y equivocarse. No conoce tu caso completo.",
+     "atencion": "No cambies un tratamiento, firmes ni inviertas solo por lo que diga.",
+     "partido": "Prepara la cita: «¿qué preguntas debo hacer a mi médica sobre esto?». Llegarás con las ideas claras."
+    },
+    {
+     "nombre": "Decidir sobre personas",
+     "detalle": "Contratar, evaluar, conceder ayudas",
+     "riesgo": "Puede repetir prejuicios y dejar fuera a alguien sin una razón visible.",
+     "atencion": "Tiene que decidir una persona que pueda explicar el motivo.",
+     "partido": "Pídele que revise si una oferta de empleo usa un lenguaje claro e inclusivo."
+    },
+    {
+     "nombre": "Textos con tu firma",
+     "detalle": "Informes, correos, publicaciones",
+     "riesgo": "",
+     "atencion": "Léelo entero antes de enviarlo. Comprueba cada cifra y cada cita.",
+     "partido": "Pide una crítica en vez de un texto: «¿qué falta, qué sobra y qué no se entiende?»."
+    }
+   ],
+   "fuentes": [
+    "aepd_decalogo",
+    "tsj_canarias"
+   ]
+  }
+ ],
+ "fuentes": {
+  "aepd_agentes": [
+   "AEPD: decálogo de asistentes y agentes de IA (2026)",
+   "https://www.aepd.es/guias/decalogo-usuarios-asistentes-agentes-ia.pdf"
+  ],
+  "aepd_decalogo": [
+   "AEPD: decálogo para proteger tu privacidad al usar IA",
+   "https://www.aepd.es/prensa-y-comunicacion/notas-de-prensa/aepd-publica-decalogo-recomendaciones-proteger-privacidad-al-usar-ia"
+  ],
+  "entrenamiento": [
+   "TechRepublic: cómo evitar que entrenen con tus chats",
+   "https://www.techrepublic.com/article/news-ai-training-opt-out-settings/"
+  ],
+  "chats_claude": [
+   "Malwarebytes: chats compartidos de Claude en Google (2026)",
+   "https://www.malwarebytes.com/es/blog/privacy/2026/07/shared-claude-chats-were-searchable-on-google"
+  ],
+  "chats_chatgpt": [
+   "Bitdefender: chats compartidos de ChatGPT en Google",
+   "https://www.bitdefender.com/es-es/blog/hotforsecurity/tus-chats-compartidos-con-chatgpt-pueden-ser-publicos-en-google-asi-puedes-eliminarlos"
+  ],
+  "tsj_canarias": [
+   "Poder Judicial: multa por citar 48 sentencias falsas (2026)",
+   "https://www.poderjudicial.es/cgpj/es/Poder-Judicial/Tribunales-Superiores-de-Justicia/TSJ-Canarias/Oficina-de-Comunicacion/Archivo-de-notas-de-prensa/El-TSJ-de-Canarias-multa-a-un-abogado-por-citar-hasta-48-sentencias-falsas-sugeridas-por-IA"
+  ],
+  "google_claude": [
+   "Anthropic: conectores de Google (en inglés)",
+   "https://support.claude.com/en/articles/10166901-use-google-workspace-connectors"
+  ],
+  "zenity": [
+   "Zenity: ataque a los conectores de ChatGPT (en inglés, 2025)",
+   "https://labs.zenity.io/p/agentflayer-chatgpt-connectors-0click-attack-5b41"
+  ],
+  "echoleak": [
+   "SecurityWeek: robo de datos en Copilot con un correo, ya corregido (en inglés, 2025)",
+   "https://www.securityweek.com/echoleak-ai-attack-enabled-theft-of-sensitive-data-via-microsoft-365-copilot/"
+  ],
+  "postmark": [
+   "Snyk: el conector falso postmark-mcp (en inglés, 2025)",
+   "https://snyk.io/blog/malicious-mcp-server-on-npm-postmark-mcp-harvests-emails"
+  ],
+  "cowork": [
+   "Anthropic: usar Claude Cowork con seguridad (en inglés)",
+   "https://support.claude.com/en/articles/13364135-use-claude-cowork-safely"
+  ],
+  "antigravity": [
+   "The Register: Antigravity borra un disco (en inglés, 2025)",
+   "https://www.theregister.com/2025/12/01/google_antigravity_wipes_d_drive/"
+  ],
+  "borrado_claude": [
+   "Tom's Hardware: Claude borra una carpeta personal de 700 GB (en inglés)",
+   "https://www.tomshardware.com/tech-industry/artificial-intelligence/claude-nukes-a-developers-700-gb-home-directory-while-testing-a-script-to-ensure-it-wouldnt-do-so-automatic-model-downgrade-may-have-contributed-to-the-screw-up"
+  ],
+  "control_equipo": [
+   "Anthropic: riesgos del control del equipo (en inglés)",
+   "https://platform.claude.com/docs/en/agents-and-tools/tool-use/computer-use-tool"
+  ],
+  "claude_code": [
+   "Anthropic: seguridad en Claude Code (en inglés)",
+   "https://code.claude.com/docs/en/security"
+  ],
+  "navegador": [
+   "Anthropic: órdenes ocultas en páginas web (en inglés)",
+   "https://www.anthropic.com/research/prompt-injection-defenses"
+  ],
+  "incibe_voz": [
+   "INCIBE: fraude con la voz de un familiar creada con IA",
+   "https://www.incibe.es/linea-de-ayuda-en-ciberseguridad/casos-reales/nuevo-metodo-de-fraude-usando-la-voz-de-un-familiar-creada-con-inteligencia-artificial"
+  ]
+ }
+}

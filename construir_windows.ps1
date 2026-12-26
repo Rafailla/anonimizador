@@ -19,7 +19,7 @@ Paso "Instalar librerias" { & $p -m pip install --disable-pip-version-check -q -
 Paso "Pruebas" { & $p -m pytest -q pruebas }
 Paso "Crear programa" { & $p -m PyInstaller --noconfirm --log-level WARN empaquetado\anonimizador.spec }
 Write-Host "== Comprobar programa" -ForegroundColor Cyan
-$r = Start-Process ".\dist\Anonimizador\Anonimizador.exe" -ArgumentList "--autoprueba" -Wait -PassThru
+$r = Start-Process ".\dist\preservatIAs\preservatIAs.exe" -ArgumentList "--autoprueba" -Wait -PassThru
 if ($r.ExitCode) { throw "El programa creado no pasa la comprobacion." }
 
 $version = & $p -c "import anonimizador; print(anonimizador.VERSION)"
@@ -27,4 +27,4 @@ $rutas = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\
 $iscc = $rutas | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "Falta Inno Setup. Instalalo con:  winget install JRSoftware.InnoSetup  y vuelve a ejecutar esto." }
 Paso "Crear instalador" { & $iscc /Qp "/DVersion=$version" empaquetado\instalador.iss }
-Write-Host "Listo: salida\Anonimizador-$version-windows.exe" -ForegroundColor Green
+Write-Host "Listo: salida\preservatIAs-$version-windows.exe" -ForegroundColor Green

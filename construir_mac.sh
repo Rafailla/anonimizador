@@ -10,9 +10,9 @@ P=.venv/bin/python
 echo "== Instalar librerías"; $P -m pip install --disable-pip-version-check -q -r requisitos-dev.txt
 echo "== Pruebas"; $P -m pytest -q pruebas
 echo "== Crear programa"; $P -m PyInstaller --noconfirm --log-level WARN empaquetado/anonimizador.spec
-echo "== Comprobar programa"; dist/Anonimizador.app/Contents/MacOS/Anonimizador --autoprueba
+echo "== Comprobar programa"; dist/preservatIAs.app/Contents/MacOS/preservatIAs --autoprueba
 V=$($P -c "import anonimizador; print(anonimizador.VERSION)"); ARQ=$([ "$(uname -m)" = arm64 ] && echo apple-silicon || echo intel)
 echo "== Crear instalador"
-rm -rf salida/dmg; mkdir -p salida/dmg; cp -R dist/Anonimizador.app salida/dmg/; ln -s /Applications salida/dmg/Aplicaciones
-hdiutil create -quiet -ov -volname Anonimizador -srcfolder salida/dmg -format UDZO "salida/Anonimizador-$V-mac-$ARQ.dmg"
-rm -rf salida/dmg; echo "Listo: salida/Anonimizador-$V-mac-$ARQ.dmg"
+rm -rf salida/dmg; mkdir -p salida/dmg; cp -R dist/preservatIAs.app salida/dmg/; ln -s /Applications salida/dmg/Aplicaciones
+hdiutil create -quiet -ov -volname preservatIAs -srcfolder salida/dmg -format UDZO "salida/preservatIAs-$V-mac-$ARQ.dmg"
+rm -rf salida/dmg; echo "Listo: salida/preservatIAs-$V-mac-$ARQ.dmg"

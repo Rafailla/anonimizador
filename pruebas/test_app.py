@@ -363,6 +363,36 @@ def test_mover_no_pierde_nada(api, tmp_path):
     assert "B/Vacía/Dentro" in api._bovedas.carpetas(i)
 
 
+@pytest.mark.parametrize("texto", ["es91 2100 0418 4502 0005 1332", "ES91  2100  0418  4502  0005  1332", "ES91 2100 0418 4502 0005\n1332", "IBAN\nES91 2100\n0418 4502 0005 1332",
+                                   "ES12 3456 7890 1234 5678 9012", "es91 2100 0418 4502 0005 1333", "ad12 0001 2030 2003 5910 0100"])
+def test_iban_escrito_de_otras_formas(texto):
+    hs = [h for h in Detector(Region("es")).detectar(texto) if h.categoria == "iban"]
+    assert len(hs) == 1 and len(re.sub(r"\s", "", hs[0].texto)) == 24
+
+
+def test_iban_partido_no_queda_a_la_vista(api, tmp_path):
+    f = tmp_path / "recibo.txt"
+    f.write_text("Cuenta ES91 2100 0418 4502 0005 1332 de cargo.\nOtra vez: es9121000418450200051332", "utf-8")
+    api._dialogos.sig = [[str(f)]]
+    ok(api.llamar("elegir_archivos"))
+    analizar(api)
+    assert all(x["activo"] for x in ok(api.llamar("datos_doc", {"doc": "0"})) if "IBAN" in x["categoria"])
+    t = ok(api.llamar("texto_para_ia", {"doc": "0"}))
+    assert "2100" not in t and t.count("[IBAN_") == 2
+
+
+def test_guia(api, monkeypatch):
+    g = ok(api.llamar("guia"))
+    for s in g["secciones"]:
+        assert s["que"] and s["filas"] and all(f in g["fuentes"] for f in s["fuentes"])
+        assert all(f["nombre"] and f["atencion"] and (f["riesgo"] or f["partido"]) for f in s["filas"])
+    assert all(u.startswith("https://") for _, u in g["fuentes"].values())
+    abiertas = []
+    monkeypatch.setattr("webbrowser.open", abiertas.append)
+    ok(api.llamar("abrir_fuente", {"id": "aepd_agentes"}))
+    assert "error" in api.llamar("abrir_fuente", {"id": "https://otra.web"}) and len(abiertas) == 1
+
+
 def test_carpeta_de_copias(api, tmp_path, monkeypatch):
     i = ok(api.llamar("boveda_crear", {"donde": str(tmp_path), "nombre": "S", "clave": "una clave larga"}))["id"]
     (tmp_path / "Copias").mkdir()

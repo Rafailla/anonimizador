@@ -19,9 +19,9 @@ a = Analysis([str(raiz / "iniciar.py")], pathex=[str(raiz)], datas=datos, binari
              excludes=["tkinter", "matplotlib", "torch", "cupy", "IPython", "pytest", "PIL"])
 pyz = PYZ(a.pure)
 icono = str(raiz / "empaquetado" / ("icono.icns" if sys.platform == "darwin" else "icono.ico"))
-exe = EXE(pyz, a.scripts, exclude_binaries=True, name="Anonimizador", console=False, icon=icono)
-coll = COLLECT(exe, a.binaries, a.datas, name="Anonimizador")
+exe = EXE(pyz, a.scripts, exclude_binaries=True, name="preservatIAs", console=False, icon=icono)
+coll = COLLECT(exe, a.binaries, a.datas, name="preservatIAs")
 if sys.platform == "darwin":
-    app = BUNDLE(coll, name="Anonimizador.app", icon=icono, bundle_identifier="app.anonimizador.documentos", version=version,
-                 info_plist={"CFBundleDisplayName": "Anonimizador", "CFBundleDevelopmentRegion": "es", "NSHighResolutionCapable": True,
+    app = BUNDLE(coll, name="preservatIAs.app", icon=icono, bundle_identifier="app.anonimizador.documentos", version=version,
+                 info_plist={"CFBundleDisplayName": "preservatIAs", "CFBundleDevelopmentRegion": "es", "NSHighResolutionCapable": True,
                              "NSRequiresAquaSystemAppearance": False})

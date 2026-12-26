@@ -1,4 +1,5 @@
 """Puente entre la interfaz y el programa. Solo se puede llamar a los métodos m_*."""
+import json
 import logging
 import os
 import subprocess
@@ -14,6 +15,7 @@ from .deteccion import paises
 from .formatos import EXTENSIONES
 from .trabajo import Servicio
 
+GUIA = Path(__file__).parent / "config" / "guia.json"
 WEB_CRYPTOMATOR = "https://cryptomator.org/downloads/"
 
 
@@ -293,6 +295,12 @@ class Api:
 
     def m_desbloquear_claude_code(self):
         aviso_ia.quitar(self._bovedas.lista())
+
+    def m_guia(self):
+        return json.loads(GUIA.read_text("utf-8"))
+
+    def m_abrir_fuente(self, id):
+        webbrowser.open(self.m_guia()["fuentes"][id][1])
 
     def m_web_cryptomator(self):
         webbrowser.open(WEB_CRYPTOMATOR)

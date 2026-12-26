@@ -1,4 +1,6 @@
-# Anonimizador de documentos
+# preservatIAs
+
+Antes se llamaba Anonimizador. Conserva tus ajustes, carpetas seguras y equivalencias. En Mac, borra tú la app antigua de Aplicaciones.
 
 Quita datos personales de PDF, Word, Excel y texto, de España y de Andorra, antes de dárselos a una IA. Todo se procesa en tu equipo.
 

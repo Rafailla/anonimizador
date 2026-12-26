@@ -6,7 +6,8 @@ const ICO = {
   escudo: "M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6zM9 12l2 2 4-4",
   doc: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h4", candado: "M6 11h12v9H6zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11", volver: "M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4",
   ajustes: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4", ojo: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
-  carpeta: "M3 6h6l2 2h10v11H3z", subir: "M12 15V4M8 8l4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3", arriba: "M6 15l6-6 6 6", abajo: "M6 9l6 6 6-6", dcha: "M9 6l6 6-6 6"
+  carpeta: "M3 6h6l2 2h10v11H3z", subir: "M12 15V4M8 8l4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3", arriba: "M6 15l6-6 6 6", abajo: "M6 9l6 6 6-6", dcha: "M9 6l6 6-6 6",
+  alerta: "M12 4l9 16H3zM12 10v5M12 17.5v.1", alto: "M8.5 3h7L21 8.5v7L15.5 21h-7L3 15.5v-7zM9 9l6 6M15 9l-6 6", bien: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12.5l2.8 2.8L16 9.5"
 };
 
 function h(tag, props, ...hijos) {
@@ -73,10 +74,10 @@ async function pedirClave(b, tarea = false) {
 }
 
 /* ---------- navegación ---------- */
-const MENU = [["anonimizar", "Anonimizar", "doc"], ["visor", "Ver documentos", "ojo"], ["carpetas", "Carpetas seguras", "candado"], ["recuperar", "Volver a poner los datos", "volver"], ["ia", "Proteger de la IA", "escudo"], ["ajustes", "Ajustes", "ajustes"]];
+const MENU = [["anonimizar", "Anonimizar", "doc"], ["visor", "Ver documentos", "ojo"], ["carpetas", "Carpetas seguras", "candado"], ["recuperar", "Volver a poner los datos", "volver"], ["ia", "Proteger de la IA", "escudo"], ["riesgos", "Riesgos de la IA", "alerta"], ["ajustes", "Ajustes", "ajustes"]];
 function lateral() {
   const act = { revision: "anonimizar", hecho: "anonimizar", explorar: "carpetas" }[E.vista] || E.vista, ab = E.bovedas.filter((b) => b.abierta);
-  $("#lateral").replaceChildren(h("p", { class: "marca" }, "Anonimizador"),
+  $("#lateral").replaceChildren(h("div", { class: "marca" }, h("button", { type: "button", id: "mascota", "aria-label": "Ver el consejo", onclick: () => saludar() }, h("img", { src: "mascota.png", alt: "", width: 48, height: 73 })), h("p", {}, "preservat", h("b", {}, "IA"), "s")),
     ...MENU.map(([id, n, i]) => h("button", { type: "button", class: "nav", "aria-current": act === id ? "page" : null, onclick: () => ir(id === "anonimizar" && E.trabajo ? (E.hechos ? "hecho" : "revision") : id) }, ico(i), n)),
     h("section", { class: "card", "aria-label": "Carpetas seguras abiertas", style: "margin-top:18px;padding:14px;display:flex;flex-direction:column;gap:10px" },
       h("p", { style: "font-weight:600", role: "status" }, ab.length ? plural(ab.length, "carpeta segura abierta", "carpetas seguras abiertas") : "Carpetas seguras cerradas"),
@@ -604,13 +605,37 @@ PINTA.recuperar = () => {
     h("section", { class: "card pad", style: "align-items:stretch", "aria-label": "Con tus datos" }, h("h2", {}, "Con tus datos"), sal, falta, h("p", { class: "nota" }, "Este texto vuelve a tener datos reales. No lo pegues en la IA."), btn("Copiar texto", () => copiar(ultimo))))];
 };
 
+/* ---------- riesgos de la IA ---------- */
+const TARJETAS = [["riesgo", "Riesgo", "alto"], ["atencion", "Atención", "alerta"], ["partido", "Sacar partido", "bien"]];
+PINTA.riesgos = async () => {
+  const g = E.guia ||= await api("guia"), s = g.secciones.find((x) => x.id === E.tema) || g.secciones[0];
+  const ver = (id) => { E.tema = id; ir("riesgos", false).then(() => $("#tema-" + id)?.focus()); };
+  return [cab("Riesgos de la IA", "Qué puede hacer cada herramienta, a qué prestar atención y cómo aprovecharla bien."),
+    h("section", { class: "card pad col", "aria-label": "Antes de dar un permiso" }, h("h2", {}, "Antes de dar un permiso, hazte 5 preguntas"), h("ol", { class: "preguntas" }, g.preguntas.map((p) => h("li", {}, p))), h("p", { class: "mu pq" }, "Son las que propone la Agencia Española de Protección de Datos.")),
+    h("div", { class: "fichas", role: "group", "aria-label": "Temas" }, g.secciones.map((x) => h("button", { type: "button", id: "tema-" + x.id, class: "ficha", "aria-pressed": String(x === s), onclick: () => ver(x.id) }, x.titulo))),
+    h("section", { class: "card pad col", "aria-label": s.titulo }, h("h2", {}, s.titulo), h("p", {}, s.que),
+      h("table", { class: "guia" }, h("caption", { class: "oculto" }, s.titulo), h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Qué"), TARJETAS.map(([k, t, i]) => h("th", { scope: "col" }, h("span", { class: "cabeza " + k }, ico(i, 18), t))))),
+        h("tbody", {}, s.filas.map((f) => h("tr", {}, h("th", { scope: "row" }, f.nombre, h("span", { class: "mu pq" }, f.detalle)), TARJETAS.map(([k, t, i]) => h("td", { class: f[k] ? null : "vacia" }, f[k] && h("div", { class: "tarjeta " + k }, h("p", { class: "solo", "aria-hidden": "true" }, ico(i, 18), t), h("p", {}, f[k])))))))),
+      h("div", { class: "col fuentes" }, h("h3", {}, "Fuentes"), h("ul", {}, s.fuentes.map((x) => h("li", {}, h("button", { type: "button", class: "miga", onclick: con(() => api("abrir_fuente", { id: x })) }, g.fuentes[x][0])))), h("p", { class: "mu pq" }, `Se abren en tu navegador. Revisado en ${g.revisado}: estas herramientas cambian rápido.`))),
+    h("section", { class: "card pad fila", "aria-label": "Siguiente paso" }, h("p", { style: "flex:1 1 260px" }, "¿Vas a usar una IA con acceso a tu equipo? Protege antes tus carpetas."), btn("Proteger de la IA", () => ir("ia"), "pri"))];
+};
+
+/* ---------- mascota ---------- */
+let globoT = 0;
+function callar() { clearTimeout(globoT); const b = $("#bocadillo"); b.classList.remove("ver"); b.replaceChildren(); }
+function saludar(ms = 5000) {
+  const m = $("#mascota"), b = $("#bocadillo"); if (!m) return; clearTimeout(globoT);
+  b.replaceChildren(h("p", {}, "Protégete de la IA, ¡ponte protección!")); const r = m.getBoundingClientRect();
+  b.style.left = r.right + scrollX + 14 + "px"; b.style.top = r.top + scrollY + 6 + "px"; b.classList.add("ver"); globoT = setTimeout(callar, ms);
+}
+
 /* ---------- proteger de la IA ---------- */
 PINTA.ia = async () => {
   const x = await api("aviso_ia"), ab = E.bovedas.filter((b) => b.abierta), n = E.bovedas.length;
   const paso = (num, t, ...c) => h("section", { class: "card pad col", "aria-label": t }, h("h2", {}, `${num}. ${t}`), ...c);
   const codigo = (t) => h("p", { class: "codigo", style: "white-space:pre-wrap", tabindex: "0" }, t);
   const elegirDestino = btn(E.ajustes.ultimo_destino ? "Cambiar carpeta…" : "Elegir carpeta…", con(async () => { const r = await api("elegir_destino"); if (r) { E.ajustes.ultimo_destino = E.destino = r; ir("ia", false); } }));
-  return [cab("Proteger de la IA", "Tres pasos antes de abrir una IA con acceso a tu equipo. El primero es el que protege de verdad."),
+  return [cab("Proteger de la IA", "Tres pasos antes de abrir una IA con acceso a tu equipo. El primero es el que protege de verdad.", btn("Conocer los riesgos", () => ir("riesgos"))),
     paso(1, "Cierra tus carpetas seguras", n ? h("ul", {}, E.bovedas.map((b) => h("li", { class: "row", style: "padding:10px 0" }, h("div", { class: "rompe", style: "flex:1 1 260px" }, h("p", { style: "font-weight:600" }, b.nombre), h("p", { class: "mu pq" }, b.ruta)), h("span", { class: "chapa " + (b.abierta ? "wa" : "ok") }, b.abierta ? "Abierta" : "Cerrada"), b.abierta && btn("Cerrar ahora", con(async () => { await cerrarBoveda(b); ir("ia", false); }), "", { "aria-label": "Cerrar ahora " + b.nombre })))) : h("p", { class: "mu" }, "Todavía no tienes carpetas seguras."),
       h("div", { class: "fila" }, ab.length > 1 && btn("Cerrar todas", con(async () => { await api("boveda_cerrar_todas"); await refrescar(); ir("ia", false); }), "pri"), !n && btn("Ir a carpetas seguras", () => ir("carpetas")))),
     paso(2, "Da acceso solo a la carpeta de las copias", h("p", { class: "rompe" }, E.ajustes.ultimo_destino || "Aún no has elegido dónde se guardan las copias."), h("div", { class: "fila" }, E.ajustes.ultimo_destino && btn("Copiar ruta", () => copiar(E.ajustes.ultimo_destino)), elegirDestino)),
@@ -648,7 +673,7 @@ document.addEventListener("dragover", (e) => e.preventDefault()); document.addEv
 let ultima = 0; ["pointerdown", "keydown", "wheel"].forEach((x) => document.addEventListener(x, () => { if (E.ini && Date.now() - ultima > 15000) { ultima = Date.now(); api("actividad").catch(() => {}); } }, { passive: true }));
 async function arrancar() {
   if (E.ini) return; E.ini = await api("inicio"); E.ajustes = E.ini.ajustes; E.bovedas = E.ini.bovedas; document.documentElement.dataset.tema = E.ajustes.tema;
-  await ir("anonimizar", false); if (E.ini.aviso) alerta(new Error(E.ini.aviso)); setInterval(() => refrescar().catch(() => {}), 3000);
+  await ir("anonimizar", false); if (E.ini.aviso) alerta(new Error(E.ini.aviso)); setInterval(() => refrescar().catch(() => {}), 3000); setTimeout(saludar, 1000);
 }
 if (window.pywebview?.api) arrancar(); else window.addEventListener("pywebviewready", arrancar);
 if (window.puentePruebas) arrancar();

@@ -67,7 +67,7 @@ def main():
     from .api import Api
     dialogos = Dialogos()
     api = Api(dialogos)
-    v = webview.create_window("Anonimizador", str(UI / "index.html"), js_api=api, width=1280, height=860, min_size=(480, 560),
+    v = webview.create_window("preservatIAs", str(UI / "index.html"), js_api=api, width=1280, height=860, min_size=(480, 560),
                               text_select=True, zoomable=True)
     dialogos.ventana = v
     saliendo = []
