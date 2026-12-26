@@ -625,7 +625,7 @@ let globoT = 0;
 function callar() { clearTimeout(globoT); const b = $("#bocadillo"); b.classList.remove("ver"); b.replaceChildren(); }
 function saludar(ms = 5000) {
   const m = $("#mascota"), b = $("#bocadillo"); if (!m) return; clearTimeout(globoT);
-  b.replaceChildren(h("p", {}, "Protégete de la IA, ¡ponte protección!")); const r = m.getBoundingClientRect();
+  b.replaceChildren(h("p", {}, "Protégete de la IA, ¡usa protección!")); const r = m.getBoundingClientRect();
   b.style.left = r.right + scrollX + 14 + "px"; b.style.top = r.top + scrollY + 6 + "px"; b.classList.add("ver"); globoT = setTimeout(callar, ms);
 }
 
