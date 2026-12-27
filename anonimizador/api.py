@@ -17,6 +17,7 @@ from .formatos import EXTENSIONES
 from .trabajo import ErrorTrabajo, Servicio
 
 GUIA = Path(__file__).parent / "config" / "guia.json"
+WEB_CODIGO = "https://github.com/Rafailla/anonimizador"
 WEB_CRYPTOMATOR = "https://cryptomator.org/downloads/"
 
 
@@ -321,6 +322,9 @@ class Api:
 
     def m_abrir_fuente(self, id):
         webbrowser.open(self.m_guia()["fuentes"][id][1])
+
+    def m_web_codigo(self):
+        webbrowser.open(WEB_CODIGO)
 
     def m_web_cryptomator(self):
         webbrowser.open(WEB_CRYPTOMATOR)

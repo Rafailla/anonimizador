@@ -1,37 +1,48 @@
 # preservatIAs
 
-Antes se llamaba Anonimizador. Conserva tus ajustes, carpetas seguras y equivalencias. En Mac, borra tú la app antigua de Aplicaciones.
+Quita datos personales de PDF, Word, Excel y texto antes de dárselos a una IA. Todo se procesa en tu equipo: la app no se conecta a internet.
 
-Quita datos personales de PDF, Word, Excel y texto, de España y de Andorra, antes de dárselos a una IA. Todo se procesa en tu equipo.
+**[Descargar la última versión](https://github.com/Rafailla/anonimizador/releases/latest)** · Gratis y de código abierto
 
-**El riesgo no es cero.** Ningún detector lo encuentra todo. Revisa siempre cada copia antes de compartirla.
+> **El riesgo no es cero.** Ningún detector lo encuentra todo. Revisa siempre cada copia antes de compartirla.
 
-## Crear el instalador
+![Pantalla de inicio: elegir documentos o pegar un texto](docs/inicio.jpg)
 
-Cada sistema crea el suyo: el de Windows en Windows y el de Mac en Mac. Hace falta internet la primera vez.
+## Qué hace
+- **Oculta datos** de España y Andorra: nombres, DNI y NIE, cuentas, direcciones, teléfonos, correos y más.
+- **Te deja revisar** el original y el resultado, uno al lado del otro, y cambiar lo que quieras.
+- **Vuelve a poner los datos** en la respuesta de la IA. Cada dato tiene su etiqueta, como `[PERSONA_1]`.
+- **Guarda tus originales cifrados** en carpetas seguras, compatibles con el formato de Cryptomator.
+- **Nunca modifica tus originales.**
 
-### Windows
-1. Abre PowerShell y ejecuta: `winget install Python.Python.3.12` y `winget install JRSoftware.InnoSetup`.
-2. Cierra PowerShell y ábrelo otra vez en esta carpeta.
-3. Ejecuta: `powershell -ExecutionPolicy Bypass -File construir_windows.ps1`
-4. El instalador queda en `salida`.
+![Revisión: el original y el resultado con los datos ocultos](docs/revision.jpg)
 
-### Mac
-1. Instala Python 3.12 desde python.org o con `brew install python@3.12`.
-2. En Terminal, dentro de esta carpeta: `bash construir_mac.sh`
-3. El `.dmg` queda en `salida`. Sirve para el mismo tipo de procesador (Apple Silicon o Intel).
+## Instalar
 
-### Los dos a la vez, desde GitHub
-Sube la carpeta a un repositorio privado. En **Actions > Instaladores > Run workflow** se crean los dos. El de Mac es para Apple Silicon.
+La app no está firmada, así que el sistema te avisará la primera vez. Descárgala solo desde esta página.
 
-## Instalar en otros equipos
+### Windows 10 u 11
+1. Entra en [Descargas](https://github.com/Rafailla/anonimizador/releases/latest) y baja el archivo que termina en `-windows.exe`.
+2. Ábrelo. Si sale «Windows protegió su PC», pulsa **Más información** y después **Ejecutar de todas formas**.
+3. Sigue los pasos. No hace falta ser administrador.
 
-La app no está firmada, así que el sistema avisará la primera vez.
+### Mac con chip Apple (M1 o posterior)
+1. Entra en [Descargas](https://github.com/Rafailla/anonimizador/releases/latest) y baja el archivo que termina en `.dmg`.
+2. Ábrelo y arrastra preservatIAs a **Aplicaciones**.
+3. Abre la app. El sistema la bloqueará la primera vez.
+4. Ve a **Ajustes del Sistema > Privacidad y seguridad** y pulsa **Abrir igualmente**.
 
-- **Windows:** en el aviso azul, «Más información» y «Ejecutar de todas formas».
-- **Mac:** arrastra la app a Aplicaciones y ábrela. Cuando la bloquee, ve a Ajustes del Sistema > Privacidad y seguridad y pulsa «Abrir igualmente».
+La versión de Mac todavía no se ha probado en equipos reales. No hay instalador para Mac con procesador Intel.
 
-Instálala solo si te la ha dado alguien de confianza.
+### Actualizar
+La app no busca versiones nuevas. Descarga la última e instálala encima: conservas tus ajustes, carpetas seguras y etiquetas. Si usabas Anonimizador en Mac, borra tú la app antigua.
+
+## Primeros pasos
+1. En **Anonimizar**, elige documentos o pega un texto.
+2. Pulsa **Buscar datos sensibles**.
+3. Revisa. Pulsa un dato para mostrarlo u ocultarlo, o selecciona un texto para ocultarlo.
+4. Guarda la copia o copia el resultado, y dáselo a la IA.
+5. Pega su respuesta en **Volver a poner los datos**.
 
 ## Límites que debes conocer
 
@@ -46,13 +57,39 @@ Instálala solo si te la ha dado alguien de confianza.
 - **Carpeta segura abierta:** otros programas de tu usuario podrían leer lo que esté en uso. Cerrada, solo se ven datos cifrados.
 - **Un virus puede borrar una carpeta segura** aunque no pueda leerla. Ten copias de seguridad.
 - **Sin contraseña ni clave de recuperación no hay forma de entrar.**
-- **Copias en el mismo sitio que los originales:** nunca se mezclan. La carpeta de copias se llama «<nombre> - preservatIAzado», y un archivo suelto lleva ese mismo añadido.
+- **Copias en el mismo sitio que los originales:** nunca se mezclan. La carpeta de copias se llama `<nombre> - preservatIAzado`, y un archivo suelto lleva ese mismo añadido.
 - **Excel y Word:** los archivos incrustados y el contenido insertado desde otros archivos no van en la copia.
 - **PDF con un teléfono o una dirección partidos en dos líneas:** puede quedar una parte a la vista. Ocúltala a mano.
 - **Equivalencias:** se guardan cifradas en cada equipo. No pasan de Windows a Mac.
 
-## Probar sin instalar
-`python -m venv .venv`, instala `requisitos-dev.txt` y ejecuta `python iniciar.py`.
+## ¿Algo no funciona?
+Cuéntalo en [Issues](https://github.com/Rafailla/anonimizador/issues). Es público: no subas documentos reales ni capturas con datos de personas.
 
-## Licencias
-PyMuPDF es AGPL y el modelo de español es GPL. Si compartes la app con otras personas, comparte también este código.
+## Para desarrollar
+
+`python -m venv .venv`, instala `requisitos-dev.txt` y ejecuta `python iniciar.py`. Las pruebas: `python -m pytest -q pruebas`.
+
+### Crear el instalador
+
+Cada sistema crea el suyo: el de Windows en Windows y el de Mac en Mac. Hace falta internet la primera vez.
+
+#### Windows
+1. Abre PowerShell y ejecuta: `winget install Python.Python.3.12` y `winget install JRSoftware.InnoSetup`.
+2. Cierra PowerShell y ábrelo otra vez en esta carpeta.
+3. Ejecuta: `powershell -ExecutionPolicy Bypass -File construir_windows.ps1`
+4. El instalador queda en `salida`.
+
+#### Mac
+1. Instala Python 3.12 desde python.org o con `brew install python@3.12`.
+2. En Terminal, dentro de esta carpeta: `bash construir_mac.sh`
+3. El `.dmg` queda en `salida`. Sirve para el mismo tipo de procesador (Apple Silicon o Intel).
+
+#### Los dos a la vez, desde GitHub
+En **Actions > Instaladores > Run workflow** se crean los dos. El de Mac es para Apple Silicon.
+
+## Licencia
+[AGPL 3.0](LICENSE), sin garantía. Puedes usar, estudiar, cambiar y compartir la app. Si compartes una versión cambiada, comparte también su código con la misma licencia.
+
+Usa, entre otras piezas, [PyMuPDF](https://github.com/pymupdf/PyMuPDF) (AGPL 3.0), [spaCy](https://spacy.io) (MIT) y su modelo de español `es_core_news_md` (GPL 3.0). La lista completa, con sus licencias, va dentro de la app instalada.
+
+preservatIAs no tiene relación con Cryptomator ni con los fabricantes de las IA que menciona.

@@ -732,7 +732,8 @@ PINTA.ajustes = () => {
     h("section", { class: "card pad col" }, h("div", {}, h("h2", {}, "Qué se oculta por defecto"), h("p", { class: "mu" }, "Todo se detecta. Aquí eliges qué sale ya marcado para ocultar.")), h("div", { class: "fila", style: "gap:4px 22px" }, E.ini.categorias.map((c) => h("label", { class: "op" }, h("input", { type: "checkbox", checked: c.activa, onchange: (e) => { c.activa = e.target.checked; g({ categorias: Object.fromEntries(E.ini.categorias.map((x) => [x.id, x.activa])) })(); } }), c.nombre)))),
     h("section", { class: "card pad col" }, h("div", {}, h("label", { for: "milista" }, h("h2", {}, "Mi lista")), h("p", { class: "mu" }, "Palabras que siempre se ocultan, una por línea. Aquí se añade también lo que ocultas a mano al revisar. Borra lo que ya no quieras. Se guarda sola y cifrada.")), lista),
     h("section", { class: "card pad col" }, h("div", {}, h("h2", {}, "Tabla de etiquetas"), h("p", { class: "mu" }, "Une cada etiqueta, como [PERSONA_1], con su dato real. Se guarda cifrada en este equipo.")), h("div", {}, btn("Borrar la tabla…", con(async () => { if (await dialogo("¿Borrar la tabla de etiquetas?", h("p", {}, "No podrás recuperar los datos reales de las copias que ya has hecho."), { aceptar: "Borrar", peligro: true })) { await api("borrar_equivalencias"); avisar("Tabla borrada"); } }), "pel"))),
-    h("p", { class: "mu pq" }, "Versión " + E.ini.version)];
+    h("section", { class: "card pad col" }, h("div", {}, h("h2", {}, "Acerca de"), h("p", { class: "mu" }, `preservatIAs ${E.ini.version}. Software libre con licencia AGPL 3.0, sin garantía. Puedes usarlo, estudiarlo, cambiarlo y compartirlo.`)),
+      h("div", { class: "fila" }, btn("Ver el código y las novedades", con(() => api("web_codigo")))), h("p", { class: "mu pq" }, "Se abre en tu navegador. La app no se conecta a internet ni busca actualizaciones."))];
 };
 
 /* ---------- arranque ---------- */

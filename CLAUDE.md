@@ -15,6 +15,8 @@ preservatIAs: app de escritorio (Windows y Mac) que anonimiza documentos en loca
 - `ui/qr-cryptomator.svg`: código QR fijo hacia `WEB_CRYPTOMATOR`. Si cambia la dirección, hay que rehacerlo (una prueba lo lee).
 - `config/guia.json`: textos y fuentes de «Riesgos de la IA». Al cambiarlos, comprobar las fuentes y la fecha `revisado`.
 - El nombre visible es preservatIAs. No cambiar el paquete `anonimizador`, la carpeta de datos, `SERVICIO` ni `AppId`: se perderían ajustes y equivalencias.
+- `empaquetado/licencias.py`: junta las licencias de las piezas; van dentro de la app con `LICENSE` (AGPL 3.0).
+- El repositorio está pensado para ser público: nada de datos reales en código, pruebas, capturas ni mensajes.
 - `api.py`: única puerta desde la interfaz (`llamar` → `m_*`). `ui/`: interfaz.
 
 ## Reglas que no se rompen

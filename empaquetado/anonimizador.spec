@@ -3,12 +3,18 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, SPECPATH)
+from licencias import reunir
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 raiz = Path(SPECPATH).parent
 version = re.search(r'VERSION = "([^"]+)"', (raiz / "anonimizador" / "__init__.py").read_text("utf-8")).group(1)
 datos = [(str(raiz / "anonimizador" / "ui"), "anonimizador/ui"), (str(raiz / "anonimizador" / "config"), "anonimizador/config"),
          (str(raiz / "empaquetado" / "icono.ico"), "anonimizador")]
+terceros = raiz / "build" / "LICENCIAS-DE-TERCEROS.txt"
+terceros.parent.mkdir(exist_ok=True)
+terceros.write_text(reunir(), "utf-8")
+datos += [(str(raiz / "LICENSE"), "."), (str(terceros), ".")]
 binarios, ocultos = [], collect_submodules("anonimizador") + ["keyring.backends.Windows", "keyring.backends.macOS"]
 for paquete in ("es_core_news_md", "spacy", "thinc", "blis", "cymem", "preshed", "murmurhash", "srsly", "catalogue", "confection"):
     d, b, o = collect_all(paquete, filter_submodules=lambda n: ".tests" not in n)
