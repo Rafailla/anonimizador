@@ -656,3 +656,22 @@ def test_el_qr_lleva_a_la_web_oficial():
         pix = d[0].get_pixmap(matrix=pymupdf.Matrix(8, 8), colorspace=pymupdf.csGRAY)
     leido = pymupdf.mupdf.fz_decode_barcode_from_pixmap2(pix.this, 0)
     assert WEB_CRYPTOMATOR in str(leido)
+
+
+def test_anonimizar_texto_sin_documento(api, tmp_path):
+    assert "error" in api.llamar("elegir_texto", {"texto": "  \n "})
+    original = "Hola:\n\nSoy María Ejemplo Ruiz,  DNI 12345678Z.\n\tUn saludo\n"
+    antes = {p for p in tmp_path.rglob("*") if p.is_file() and p.name != "equivalencias.bin"}
+    s = ok(api.llamar("elegir_texto", {"texto": original}))
+    assert s["texto"] and "María" not in str(s)
+    analizar(api)
+    assert api._servicio.pendientes()
+    r = ok(api.llamar("texto_para_ia", {"doc": "0"}))
+    assert "María" not in r and "12345678Z" not in r
+    assert api._secretos.restaurar(r)[0] == original
+    assert not api._servicio.pendientes()  # ya copiado
+    ok(api.llamar("anadir_dato", {"doc": "0", "texto": "saludo"}))
+    assert api._servicio.pendientes()  # ha cambiado desde la copia
+    ok(api.llamar("descartar"))
+    assert ok(api.llamar("seleccion")) is None
+    assert {p for p in tmp_path.rglob("*") if p.is_file() and p.name != "equivalencias.bin"} == antes

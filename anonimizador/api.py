@@ -117,6 +117,10 @@ class Api:
     def m_seleccion(self):
         return self._servicio.ver_seleccion()
 
+    def m_elegir_texto(self, texto):
+        self._servicio.elegir_texto(texto)
+        return self._servicio.ver_seleccion()
+
     def m_elegir_boveda(self, id, rutas=("",)):
         self._servicio.elegir_boveda(id, rutas)
         return self._servicio.ver_seleccion()

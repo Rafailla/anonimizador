@@ -41,7 +41,7 @@ Instálala solo si te la ha dado alguien de confianza.
 - **Andorra:** elige el país antes de buscar. Lee catalán con el modelo de español, así que revisa con más cuidado. El número CASS solo se detecta si lleva su nombre delante.
 - **Pistas indirectas:** un cargo o un pueblo pequeño pueden identificar a alguien aunque no salga su nombre.
 - **PDF:** el hueco que deja un dato conserva su ancho y puede dar una pista de lo largo que era.
-- **PDF y orden del texto:** algunas IA leen las etiquetas al final de la página. Si pasa, usa «Copiar texto para la IA».
+- **PDF y orden del texto:** algunas IA leen las etiquetas al final de la página. Si pasa, usa «Copiar resultado».
 - **Word:** los fragmentos borrados con control de cambios y los comentarios no van en la copia.
 - **Carpeta segura abierta:** otros programas de tu usuario podrían leer lo que esté en uso. Cerrada, solo se ven datos cifrados.
 - **Un virus puede borrar una carpeta segura** aunque no pueda leerla. Ten copias de seguridad.

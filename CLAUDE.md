@@ -9,7 +9,7 @@ preservatIAs: app de escritorio (Windows y Mac) que anonimiza documentos en loca
 - `boveda.py`: formato Cryptomator 8. `bovedas.py`: varias carpetas, cierre automático, convertir, explorador (mover = copiar, comprobar y borrar).
 - Las carpetas seguras guardan solo originales. Las copias anónimas van siempre a una carpeta normal (`copias` de cada una, por defecto «<nombre> - preservatIAzado»). `_ruta_copia` añade ese sufijo si el destino no es la carpeta propia.
 - `errores.py`: único sitio que traduce errores a mensajes.
-- `trabajo.py`: selección, análisis, revisión, exportación, visor y buscador. `almacen.py`: ajustes y equivalencias cifradas.
+- `trabajo.py`: selección, análisis, revisión, exportación, visor y buscador. Un texto pegado es una fuente `texto`: solo está en memoria y se copia, no se guarda. `almacen.py`: ajustes y equivalencias cifradas.
 - Lo que se oculta a mano va a «Mi lista» y vale para los próximos análisis, salvo «Solo en este documento» (`solo` en cada valor de `trabajo.py`). Una palabra de «Mi lista» nunca parte un dato más largo.
 - `aviso_ia.py`: instrucciones para la IA y bloqueo en `~/.claude/settings.json`.
 - `ui/qr-cryptomator.svg`: código QR fijo hacia `WEB_CRYPTOMATOR`. Si cambia la dirección, hay que rehacerlo (una prueba lo lee).

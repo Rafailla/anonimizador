@@ -14,6 +14,7 @@ from .texto import Sustituidor, clave, etiqueta_segura, patron_valor, plegar
 
 MAX_DOCS = 5000
 MAX_BYTES = 200 * 1024 * 1024
+MAX_TEXTO = 1_000_000
 
 
 class ErrorTrabajo(Exception):
@@ -51,7 +52,7 @@ class Servicio:
         if codigo not in {p["id"] for p in paises()}:
             raise ErrorTrabajo("Ese país no está disponible.")
         with self.cerrojo:
-            if self.progreso["estado"] == "analizando" or any(not d["exportado"] and not d["error"] for d in self.docs.values()):
+            if self.progreso["estado"] == "analizando" or self.pendientes():
                 raise ErrorTrabajo("Guarda o descarta los documentos abiertos antes de cambiar de país.")
             self.region = Region(codigo)
             self._cache.clear()
@@ -89,6 +90,14 @@ class Servicio:
                 d["rel"] = f"{Path(d['fuente']['ruta']).parent.name}/{d['rel']}"
         self._nueva_seleccion(raiz_unica if len(rutas) == 1 and raiz_unica else "Archivos elegidos", docs, saltados)
 
+    def elegir_texto(self, texto):
+        """Un texto pegado se revisa como un documento, pero solo vive en memoria."""
+        if not texto.strip():
+            raise ErrorTrabajo("Escribe o pega un texto.")
+        if len(texto) > MAX_TEXTO:
+            raise ErrorTrabajo("El texto es demasiado largo. Guárdalo en un archivo y elígelo.")
+        self._nueva_seleccion("Texto pegado", [{"rel": "Texto pegado.txt", "fuente": {"tipo": "texto", "ruta": "Texto pegado.txt", "texto": texto}}], 0)
+
     def elegir_boveda(self, i, rutas=("",)):
         b = self.bovedas.boveda(i)
         nombre = next(x["nombre"] for x in self.bovedas.lista() if x["id"] == i)
@@ -117,10 +126,13 @@ class Servicio:
     def ver_seleccion(self):
         s = self.seleccion
         return s and {"titulo": s["titulo"], "saltados": s["saltados"],
-                      "boveda": s["boveda"], "docs": [{"rel": d["rel"], "fuente": d["fuente"]} for d in s["docs"]]}
+                      "boveda": s["boveda"], "texto": any(d["fuente"]["tipo"] == "texto" for d in s["docs"]),
+                      "docs": [{"rel": d["rel"], "fuente": {k: v for k, v in d["fuente"].items() if k != "texto"}} for d in s["docs"]]}
 
     # ---------- lectura con memoria corta ----------
     def _bytes(self, f):
+        if f["tipo"] == "texto":
+            return f["texto"].encode("utf-8", "replace")
         if f["tipo"] == "disco":
             p = Path(f["ruta"])
             if p.stat().st_size > MAX_BYTES:
@@ -176,7 +188,7 @@ class Servicio:
             self._recordadas = set()
             self.docs = OrderedDict((str(n), {
                 "id": str(n), "rel": d["rel"], "nombre": d["rel"].rsplit("/", 1)[-1], "ext": Path(d["rel"]).suffix, "fuente": d["fuente"],
-                "error": "", "avisos": [], "imagenes": 0, "quitar_imagenes": self.ajustes["quitar_imagenes"], "exportado": ""})
+                "error": "", "avisos": [], "imagenes": 0, "quitar_imagenes": self.ajustes["quitar_imagenes"], "exportado": "", "copiado": None})
                 for n, d in enumerate(elegidos))
             self.progreso = {"estado": "analizando", "hechos": 0, "total": len(elegidos)}
         threading.Thread(target=self._analizar, args=(self._ronda,), daemon=True).start()
@@ -288,7 +300,7 @@ class Servicio:
         with self.cerrojo:
             return {"progreso": dict(self.progreso), "version": self.version, "docs": [
                 {k: d[k] for k in ("id", "rel", "nombre", "ext", "error", "avisos", "imagenes", "quitar_imagenes", "exportado")} |
-                {"boveda": d["fuente"].get("id")} for d in self.docs.values()]}
+                {"boveda": d["fuente"].get("id"), "texto": d["fuente"]["tipo"] == "texto", "pendiente": self._pendiente(d)} for d in self.docs.values()]}
 
     def datos_doc(self, i):
         self._doc(i)
@@ -374,11 +386,16 @@ class Servicio:
             texto = s.aplicar(doc.para_ia() if hasattr(doc, "para_ia") else "\n".join(t for _, t in doc.textos()))
         if s.buscar(texto):
             raise ErrorTrabajo("Han quedado datos sin quitar. No se ha copiado el texto.")
+        self._doc(i)["copiado"] = self.version
         return texto
 
     def pendientes(self):
         """Documentos revisados que se perderían al salir."""
-        return self.progreso["estado"] == "listo" and any(not d["exportado"] and not d["error"] for d in self.docs.values())
+        return self.progreso["estado"] == "listo" and any(map(self._pendiente, self.docs.values()))
+
+    def _pendiente(self, d):
+        """A un texto pegado le basta con haberse copiado tal como está ahora."""
+        return not d["exportado"] and not d["error"] and not (d["fuente"]["tipo"] == "texto" and d["copiado"] == self.version)
 
     # ---------- exportar ----------
     def exportar(self, destino):

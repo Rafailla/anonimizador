@@ -1,7 +1,7 @@
 "use strict";
 /* Todo el texto de documentos entra como texto (nunca como HTML). */
 const $ = (s, r = document) => r.querySelector(s);
-const E = { vista: "anonimizar", ini: null, ajustes: null, bovedas: [], sel: null, marcados: new Set(), cerradas: new Set(), destino: "", trabajo: null, doc: null, hechos: null, explorar: null, visor: null, turno: 0 };
+const E = { vista: "anonimizar", ini: null, ajustes: null, bovedas: [], sel: null, marcados: new Set(), cerradas: new Set(), destino: "", trabajo: null, doc: null, hechos: null, texto: "", explorar: null, visor: null, turno: 0 };
 const ICO = {
   escudo: "M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6zM9 12l2 2 4-4",
   doc: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h4", candado: "M6 11h12v9H6zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11", volver: "M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4",
@@ -46,7 +46,7 @@ async function copiar(t) {
     const x = h("textarea", { class: "oculto" }); x.value = t; document.body.append(x); x.select();
     const ok = document.execCommand("copy"); x.remove(); if (!ok) return alerta(new Error("No se ha podido copiar."));
   }
-  avisar("Copiado");
+  avisar("Copiado. Revísalo antes de compartirlo.");
 }
 
 /* ---------- diálogos ---------- */
@@ -131,21 +131,27 @@ function elegirPais(id) {
   }) }, E.ini.paises.map((p) => h("option", { value: p.id }, p.nombre)));
   s.value = E.ajustes.region; return s;
 }
-function usarSeleccion(s, todo = true) {
+function usarSeleccion(s, todo = true, pintar = true) {
   if (!s) return;
   const copias = E.bovedas.find((b) => b.id === s.boveda && b.copias_existe)?.copias; if (copias || E.deBoveda) E.destino = copias || ""; E.deBoveda = !!copias;
   E.sel = s; E.trabajo = null; E.hechos = null; E.cerradas = new Set(); E.marcados = new Set(todo ? s.docs.map((d) => d.rel) : []);
-  ir("anonimizar");
+  if (pintar) ir("anonimizar");
 }
 window.alSoltar = con(async (r) => { if (r.error) throw new Error(r.error); if (document.querySelector("dialog")) return; if (await dejarTrabajo()) usarSeleccion(await api("seleccion")); });
 async function dejarTrabajo(aceptar = "Dejar la revisión") {
   if (E.analizando) { if (!await dialogo("¿Cancelar la búsqueda?", h("p", {}, "Todavía se están buscando datos sensibles."), { aceptar: "Cancelar la búsqueda", cancelar: "Seguir" })) return false; await api("descartar", { conservar: true }); E.analizando = false; return true; }
   if (!E.trabajo) return true;
-  const pend = E.trabajo.docs.some((d) => !d.exportado && !d.error);
-  if (pend && !await dialogo("¿Dejar esta revisión?", h("p", {}, "Hay documentos sin guardar. Se perderá lo que has revisado."), { aceptar, cancelar: "Seguir revisando" })) return false;
+  const pend = E.trabajo.docs.some((d) => d.pendiente), texto = E.trabajo.docs.some((d) => d.texto);
+  if (pend && !await dialogo("¿Dejar esta revisión?", h("p", {}, texto ? "No has copiado el resultado tal como está ahora. Se perderá lo que has revisado." : "Hay documentos sin guardar. Se perderá lo que has revisado."), { aceptar, cancelar: "Seguir revisando" })) return false;
   E.trabajo = E.hechos = null; return true;
 }
-async function empezarDeNuevo() { if (!await dejarTrabajo()) return; const c = await api("descartar"); await refrescar(); E.sel = null; await ir("anonimizar"); if (c?.length) avisar(`Se ha cerrado: ${c.join(", ")}`); }
+/* Siempre arriba a la derecha: borra lo elegido o escrito y vuelve al principio */
+const limpiar = () => btn("Limpiar y volver al inicio", con(empezarDeNuevo), "", { id: "limpiar" });
+async function anonimizarTexto() {
+  if (!E.texto.trim()) { $("#texto")?.focus(); throw new Error("Escribe o pega un texto."); }
+  usarSeleccion(await api("elegir_texto", { texto: E.texto }), true, false); await analizar();
+}
+async function empezarDeNuevo() { if (!await dejarTrabajo()) return; const c = await api("descartar"); await refrescar(); E.sel = null; E.texto = ""; await ir("anonimizar"); if (c?.length) avisar(`Se ha cerrado: ${c.join(", ")}`); }
 
 async function usarSegura() {
   if (!E.bovedas.length) return dialogo("No tienes carpetas seguras", h("p", {}, "Crea una o convierte una carpeta que ya tengas."), { aceptar: "Ir a carpetas seguras" }).then((x) => x && ir("carpetas"));
@@ -186,15 +192,18 @@ function pintarArbol() {
   $("#buscarDatos").disabled = !n;
 }
 PINTA.anonimizar = () => {
+  if (E.sel?.texto) E.sel = null;
+  const quita = limpiar(), va = btn("Buscar datos sensibles", con(anonimizarTexto), "", { id: "buscarTexto" }), hay = () => { quita.disabled = !E.sel && !E.texto; va.disabled = !E.texto.trim(); };
+  const campoTexto = h("textarea", { id: "texto", class: "fld", spellcheck: "false", placeholder: "Por ejemplo, un correo o un mensaje", oninput: () => { E.texto = campoTexto.value; hay(); } }); campoTexto.value = E.texto; hay();
   const zona = h("section", { class: "card soltar", "aria-label": "Elegir documentos" }, ico("subir", 38), h("div", {}, h("h2", {}, "Arrastra aquí archivos o carpetas"), h("p", { class: "mu" }, "PDF, Word, Excel y texto")),
     h("div", { class: "fila", style: "justify-content:center" }, btn("Elegir archivos…", con(async () => usarSeleccion(await api("elegir_archivos"))), E.sel ? "" : "pri"), btn("Elegir carpeta…", con(async () => usarSeleccion(await api("elegir_carpeta")))), btn("Usar carpeta segura…", con(usarSegura))));
   zona.addEventListener("dragover", (e) => { e.preventDefault(); zona.classList.add("encima"); }); ["dragleave", "drop"].forEach((x) => zona.addEventListener(x, () => zona.classList.remove("encima")));
   const hondo = E.sel?.docs.some((d) => d.rel.split("/").length > 2);
-  return [cab("Anonimizar documentos", "Tus originales no se modifican."), !E.sel && h("ol", { class: "pasos", "aria-label": "Cómo funciona" }, ["Elige documentos", "Revisa qué se oculta", "Da la copia a la IA", "Vuelve a poner los datos"].map((t) => h("li", {}, t))), zona, E.sel && [
+  return [cab("Anonimizar", "Documentos o texto. Tus originales no se modifican.", quita), !E.sel && h("ol", { class: "pasos", "aria-label": "Cómo funciona" }, ["Elige documentos o pega un texto", "Revisa qué se oculta", "Da la copia a la IA", "Vuelve a poner los datos"].map((t) => h("li", {}, t))), E.sel ? zona : h("div", { class: "inicio" }, h("div", {}, zona), h("section", { class: "card pad col", "aria-label": "Anonimizar un texto" }, h("div", {}, h("label", { for: "texto" }, h("h2", {}, "O pega un texto")), h("p", { class: "mu" }, "No se crea ningún archivo.")), campoTexto, h("div", { class: "fila", style: "justify-content:space-between" }, h("div", { class: "fila" }, h("label", { for: "paisTexto" }, "Texto de"), elegirPais("paisTexto")), va))), E.sel && [
     h("section", { class: "card", "aria-label": "Documentos encontrados" }, h("div", { class: "row" }, h("div", { class: "rompe" }, h("h2", {}, E.sel.titulo), h("p", { class: "mu", id: "cuantos", role: "status" })),
       hondo && h("label", { class: "op" }, h("input", { type: "checkbox", checked: E.ajustes.subcarpetas, onchange: con(async (e) => { E.ajustes = await api("guardar_ajustes", { cambios: { subcarpetas: e.target.checked } }); pintarArbol(); }) }), "Incluir subcarpetas")),
       E.sel.docs.length ? h("ul", { id: "arbol", class: "arbol" }) : h("p", { class: "pad mu" }, "Aquí no hay documentos compatibles.")),
-    E.sel.docs.length > 0 && h("div", { class: "fila", style: "justify-content:flex-end" }, h("label", { for: "pais" }, "Documentos de"), elegirPais("pais"), btn("Quitar selección", con(empezarDeNuevo)), btn("Buscar datos sensibles", con(analizar), "pri", { id: "buscarDatos" }))]];
+    E.sel.docs.length > 0 && h("div", { class: "fila", style: "justify-content:flex-end" }, h("label", { for: "pais" }, "Documentos de"), elegirPais("pais"), btn("Buscar datos sensibles", con(analizar), "pri", { id: "buscarDatos" }))]];
 };
 PINTA.anonimizar.luego = async () => { if (E.sel?.docs.length) pintarArbol(); };
 
@@ -202,7 +211,7 @@ async function analizar() {
   await api("analizar", { rels: visibles().map((d) => d.rel).filter((r) => E.marcados.has(r)) });
   E.analizando = true; E.vistos = new Set(); ir("analizando");
 }
-PINTA.analizando = () => [cab("Buscando datos sensibles", "Puedes ir a otra sección. La búsqueda sigue."), h("section", { class: "card pad col" }, h("p", { role: "status", id: "vaPor" }, "Preparando…"), h("progress", { id: "barra", max: 1, value: 0, "aria-label": "Progreso" }), h("div", {}, btn("Cancelar", con(async () => { await api("descartar", { conservar: true }); E.analizando = false; ir("anonimizar"); }))))];
+PINTA.analizando = () => [cab("Buscando datos sensibles", "Puedes ir a otra sección. La búsqueda sigue.", limpiar()), h("section", { class: "card pad col" }, h("p", { role: "status", id: "vaPor" }, "Preparando…"), h("progress", { id: "barra", max: 1, value: 0, "aria-label": "Progreso" }), h("div", {}, btn("Cancelar", con(async () => { await api("descartar", { conservar: true }); E.analizando = false; ir("anonimizar"); }))))];
 PINTA.analizando.luego = async () => {
   const turno = E.turno, barra = $("#barra"), txt = $("#vaPor");
   for (;;) {
@@ -437,14 +446,14 @@ PINTA.revision = () => {
   const n = porGuardar().length, quedan = sinVer(), destino = E.destino || E.ajustes.ultimo_destino;
   const avisos = [...d.avisos, d.imagenes > 0 && !d.quitar_imagenes && "Las imágenes se quedan en la copia y no se analizan. Pueden tener firmas, caras o códigos QR."].filter(Boolean);
   const guardar = btn(n > 1 ? `Guardar los ${n} documentos` : "Guardar documento", con(exportar), quedan.length ? "" : "pri", { id: "guardar", disabled: !n || !!cerrada });
-  return [cab("Revisa y guarda", d.rel, ds.length > 1 && [h("p", { class: "mu" }, `Documento ${i + 1} de ${ds.length}`), btn("Anterior", () => mover(-1)), btn("Siguiente", () => mover(1)), elegir], btn("Empezar de nuevo", con(empezarDeNuevo))),
+  return [cab(d.texto ? "Revisa y copia" : "Revisa y guarda", d.texto ? "Texto pegado" : d.rel, ds.length > 1 && [h("p", { class: "mu" }, `Documento ${i + 1} de ${ds.length}`), btn("Anterior", () => mover(-1)), btn("Siguiente", () => mover(1)), elegir], limpiar()),
     d.error ? h("p", { class: "nota err" }, d.error) : cerrada ? h("section", { class: "card pad col vacio", id: "cerrada", "aria-label": "Carpeta cerrada" }, ico("candado", 38), h("h2", {}, `«${cerrada.nombre}» se ha cerrado`), h("p", { class: "mu" }, "Tu revisión sigue aquí. Ábrela para continuar y guardar."), h("div", {}, btn("Abrir…", con(async () => { if (await pedirClave(cerrada, true)) await ir("revision"); }), "pri"))) : [
       avisos.length === 1 ? h("p", { class: "nota" }, avisos[0]) : avisos.length > 1 && h("details", { class: "nota plegada" }, h("summary", {}, `${avisos.length} avisos sobre este documento`), h("ul", {}, avisos.map((a) => h("li", {}, a)))),
       h("section", { class: "card pad", style: "padding:8px 16px", "aria-label": "Colores y cambios" }, R.f.leyenda), E.buscador.nodo,
       h("div", { class: "revision" }, R.o.nodo, R.f.nodo, R.r.nodo, h("section", { class: "card panel lateral", "aria-label": "Datos detectados", id: "datos" }))],
     h("section", { class: "nota fila guardar", "aria-label": "Guardar" }, h("div", { style: "flex:1 1 300px;min-width:0" }, h("p", { style: "font-weight:600" }, quedan.length ? `Revisa todos: ${quedan.length === 1 ? "falta 1" : `faltan ${quedan.length}`} por ver. Puede haberse saltado algo.` : "Revisa bien: la herramienta puede haberse saltado algo."),
-      h("p", { class: "pq rompe" }, destino ? "Se guarda en: " + destino : "Al guardar, elegirás la carpeta.")),
-      h("div", { class: "fila" }, destino && btn("Cambiar carpeta…", con(async () => { if (await elegirCarpetaCopias()) ir("revision", false); })), !d.error && !cerrada && btn("Copiar texto para la IA", con(async () => copiar(await api("texto_para_ia", { doc: d.id })))), guardar, quedan.length > 0 && btn("Siguiente documento", () => irDoc(quedan[0].id), "pri")))];
+      h("p", { class: "pq rompe" }, d.texto ? "Copia el resultado y pégalo donde quieras. No se guarda ningún archivo." : destino ? "Se guarda en: " + destino : "Al guardar, elegirás la carpeta.")),
+      h("div", { class: "fila" }, destino && !d.texto && btn("Cambiar carpeta…", con(async () => { if (await elegirCarpetaCopias()) ir("revision", false); })), !d.error && !cerrada && btn("Copiar resultado", con(async () => { await copiar(await api("texto_para_ia", { doc: d.id })); await traer(); }), d.texto ? "pri" : "", { id: "copiarResultado" }), !d.texto && guardar, quedan.length > 0 && btn("Siguiente documento", () => irDoc(quedan[0].id), "pri")))];
 };
 PINTA.revision.luego = async () => { const d = docActual(); if (d.error || cerradaDe(d)) return; const R = PINTA.revision.R, b = E.buscador; await Promise.all([pintarDatos(), R.o.abrir().then(() => R.r.abrir())]); R.f.cargar(); if (b.activo() && b === E.buscador) b.lanzar(); };
 async function traer() { E.trabajo = await api("trabajo"); }
@@ -472,10 +481,10 @@ async function exportar() {
 }
 PINTA.hecho = () => {
   const r = E.hechos;
-  return [cab(r.hechos.length ? plural(r.hechos.length, "copia guardada", "copias guardadas") : "No se ha guardado ninguna copia", r.hechos.length ? "En " + r.destino : null),
+  return [cab(r.hechos.length ? plural(r.hechos.length, "copia guardada", "copias guardadas") : "No se ha guardado ninguna copia", r.hechos.length ? "En " + r.destino : null, limpiar()),
     r.cerradas.length > 0 && h("p", { class: "nota ok", role: "status" }, `${r.cerradas.length === 1 ? "Carpeta segura cerrada" : "Carpetas seguras cerradas"}: ${r.cerradas.join(", ")}`),
     r.fallos.map((f) => h("p", { class: "nota err" }, `${f.nombre}: ${f.error}`)),
-    r.hechos.length > 0 && h("section", { class: "card", "aria-label": "Copias" }, r.hechos.map((x) => h("div", { class: "row" }, h("div", { class: "rompe", style: "flex:1 1 260px" }, h("p", { style: "font-weight:600" }, x.rel), h("p", { class: "mu pq" }, "No quedan los datos que marcaste")), h("div", { class: "fila" }, h("span", { class: "chapa ok" }, "Comprobado"), btn("Ver", () => verDocumento({ tipo: "trabajo", doc: x.doc, lado: "resultado" }, x.rel, "hecho"), "", { "aria-label": "Ver " + x.rel }), btn("Copiar texto para la IA", con(async () => copiar(await api("texto_para_ia", { doc: x.doc }))), "", { "aria-label": "Copiar texto para la IA de " + x.rel }), btn("Mostrar en la carpeta", con(() => api("mostrar", { ruta: x.ruta })), "", { "aria-label": "Mostrar en la carpeta " + x.rel }))))),
+    r.hechos.length > 0 && h("section", { class: "card", "aria-label": "Copias" }, r.hechos.map((x) => h("div", { class: "row" }, h("div", { class: "rompe", style: "flex:1 1 260px" }, h("p", { style: "font-weight:600" }, x.rel), h("p", { class: "mu pq" }, "No quedan los datos que marcaste")), h("div", { class: "fila" }, h("span", { class: "chapa ok" }, "Comprobado"), btn("Ver", () => verDocumento({ tipo: "trabajo", doc: x.doc, lado: "resultado" }, x.rel, "hecho"), "", { "aria-label": "Ver " + x.rel }), btn("Copiar resultado", con(async () => copiar(await api("texto_para_ia", { doc: x.doc }))), "", { "aria-label": "Copiar resultado de " + x.rel }), btn("Mostrar en la carpeta", con(() => api("mostrar", { ruta: x.ruta })), "", { "aria-label": "Mostrar en la carpeta " + x.rel }))))),
     h("div", { class: "fila" }, r.quedan && btn("Seguir revisando", () => { E.hechos = null; const d = E.trabajo.docs.find((x) => !x.exportado && !x.error); if (d) E.doc = d.id; ir("revision"); }, "pri"), btn(r.quedan ? "Terminar" : "Anonimizar otros", con(empezarDeNuevo))),
     r.hechos.length > 0 && h("section", { class: "card pad col", "aria-label": "Después de usar la IA" }, h("h2", {}, "¿La IA te ha respondido con etiquetas como [PERSONA_1]?"), h("p", { class: "mu" }, "Pega aquí su respuesta y la app vuelve a poner los nombres y datos reales."), h("div", {}, btn("Volver a poner los datos", () => ir("recuperar"))))];
 };
