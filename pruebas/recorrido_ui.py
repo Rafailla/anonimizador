@@ -64,7 +64,8 @@ with sync_playwright() as pw:
         b("Crear…").click()
         dlg.sig = [str(T)]
         b("Elegir…").click()
-        pg.get_by_label("Nombre").fill(nombre)
+        pg.get_by_label("Nombre", exact=True).fill(nombre)
+        assert pg.get_by_label("Carpeta para las copias anónimas").input_value() == nombre + " - preservatIAzado"
         pg.get_by_label("Contraseña", exact=True).fill("una clave larga")
         pg.get_by_label("Repite la contraseña").fill("otra")
         pg.get_by_role("dialog").get_by_role("button", name="Crear", exact=True).click()
@@ -110,7 +111,7 @@ with sync_playwright() as pw:
     pg.get_by_role("checkbox", name="Casa").check()
     b("Buscar datos sensibles").click()
     pg.get_by_role("heading", name="Revisa y guarda").wait_for(timeout=30000)
-    pg.get_by_label("Documento", exact=True).select_option(label="Sin guardar · Casa/Papeles/Nóminas/2026/Nómina noviembre.pdf")
+    pg.get_by_label("Documento", exact=True).select_option(label="Sin ver · Casa/Papeles/Nóminas/2026/Nómina noviembre.pdf")
     pg.wait_for_selector(".pag img")
     foto("5_revision")
 
@@ -145,6 +146,8 @@ with sync_playwright() as pw:
     foto("7_word")
     dlg.sig = [str(T / "Para la IA")]
     b("Guardar los 3 documentos").click()
+    if pg.get_by_role("dialog").count():
+        b("Guardar de todos modos").click()
     pg.get_by_role("heading", name="3 copias guardadas").wait_for(timeout=30000)
     assert "cerradas" in pg.locator("#lateral section").inner_text(), "la carpeta debía cerrarse al terminar"
     foto("8_hecho")
@@ -163,7 +166,7 @@ with sync_playwright() as pw:
     pg.get_by_text("No sé a qué dato corresponde").wait_for()
     foto("10_recuperar")
     menu("Proteger de la IA")
-    assert str(T / "Casa") in pg.locator(".codigo").first.inner_text() and str(T / "Para la IA") in pg.locator(".codigo").first.inner_text()
+    assert str(T / "Casa") in pg.locator(".codigo").first.inner_text() and str(T / "Casa - preservatIAzado") in pg.locator(".codigo").first.inner_text()
     b("Activar bloqueo…").click()
     b("Activar").click()
     pg.get_by_text("Bloqueo activado").first.wait_for()

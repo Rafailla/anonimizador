@@ -1,5 +1,6 @@
 """Detección de datos sensibles. Las reglas de cada país están en config/regiones."""
 import json
+import bisect
 import math
 import re
 import threading
@@ -93,6 +94,7 @@ class Region:
         self.particulas = set(d["particulas"])
         self.une_nombres = "|".join(map(re.escape, ["de", "del", "la", "las", "los", *d.get("une_nombres", ())]))
         self.no_nombres = {plegar(n) for n in d["no_son_nombres"]}
+        self.columnas_nombre = {plegar(n) for n in d.get("columnas_nombre", ())}
         self.apellidos, self.instituciones, self.genericas, self.santos = (
             {plegar(n) for n in d.get(k, ())} for k in ("apellidos", "instituciones", "genericas_institucion", "santos"))
 
@@ -119,6 +121,8 @@ class Detector:
             if nombre not in self._modelos:
                 try:
                     import importlib
+
+                    import pymupdf  # noqa: F401  trae la pieza de Windows (MSVCP140) que el modelo necesita y puede faltar
                     self._modelos[nombre] = importlib.import_module(nombre).load(
                         exclude=["parser", "lemmatizer", "attribute_ruler", "morphologizer"])
                 except Exception:  # sin modelo, siguen funcionando las reglas
@@ -200,6 +204,29 @@ class Detector:
         flojo = not seguro and mejor <= 0 and origen != "modelo" or not seguro and mejor < 0
         salida.append(Hallazgo(ini, fin, limpio, "persona", origen, dudoso or not fuerte and not seguro or mejor < 0, None, fuerte, flojo))
 
+    def _por_columnas(self, texto, h):
+        """En una tabla, la cabecera «Apellidos» dice qué hay debajo aunque cada celda, sola, no parezca un nombre."""
+        columnas, ancho, sep = [], 0, ""
+        for linea in re.finditer(r"[^\n]+", texto):
+            t = linea.group()
+            if columnas and t.count(sep) + 1 == ancho:
+                pos = linea.start()
+                for k, celda in enumerate(t.split(sep)):
+                    valor = celda.strip(' "\r')
+                    if k in columnas and re.search(r"[^\W\d_]{2}", valor) and len(valor.split()) <= 6 and not any(c.isdigit() for c in valor):
+                        a = pos + celda.index(valor)
+                        h.append(Hallazgo(a, a + len(valor), valor, "persona", "contexto", self._evidencia(valor)[0] < COMUN, None, True))
+                    pos += len(celda) + 1
+                continue
+            for s in ("\t", ";", ","):
+                celdas = [plegar(c.strip(' "\r')) for c in t.split(s)]
+                hay = [k for k, c in enumerate(celdas) if c in self.region.columnas_nombre]
+                if len(celdas) > 1 and hay and not any(c.isdigit() for c in t):
+                    columnas, ancho, sep = hay, len(celdas), s
+                    break
+            else:
+                columnas = []
+
     def _por_institucion(self, texto, h):
         """«Hospital Universitario La Paz», «Colegio Miguel Hernández». Se para si después empieza el nombre de una persona."""
         reg = self.region
@@ -262,6 +289,7 @@ class Detector:
                 else:
                     v = m.group(1).rstrip()
                     h.append(Hallazgo(m.start(1), m.start(1) + len(v), v, r["categoria"], "contexto"))
+        self._por_columnas(texto, h)
         self._por_nombre_pila(texto, h, lugares)
         return self._sin_solapes(h, {c for c, d in self.region.categorias.items() if not d["activa"]})
 
@@ -308,11 +336,13 @@ class Detector:
     @staticmethod
     def _sin_solapes(h, menores=()):
         h.sort(key=lambda x: (prioridad(x.origen, x.categoria in menores, x.fuerte), -(x.fin - x.ini), x.ini))
-        elegidos = []
+        elegidos, inicios = [], []  # siempre en orden: basta mirar los dos vecinos
         for x in h:
-            if x.fin > x.ini and all(x.fin <= y.ini or x.ini >= y.fin for y in elegidos):
-                elegidos.append(x)
-        return sorted(elegidos, key=lambda x: x.ini)
+            k = bisect.bisect_left(inicios, x.ini)
+            if x.fin > x.ini and (k == 0 or elegidos[k - 1].fin <= x.ini) and (k == len(inicios) or x.fin <= inicios[k]):
+                elegidos.insert(k, x)
+                inicios.insert(k, x.ini)
+        return elegidos
 
     def parciales(self, textos, personas, intactos=()):
         """Apellidos sueltos de personas ya detectadas («Sra. Ejemplo»)."""

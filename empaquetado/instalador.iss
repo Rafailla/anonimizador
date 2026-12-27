@@ -27,6 +27,8 @@ Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 [Tasks]
 Name: "escritorio"; Description: "{cm:CreateDesktopIcon}"
 [InstallDelete]
+; Piezas de la versión anterior, para no mezclarlas con las nuevas
+Type: filesandordirs; Name: "{app}\_internal"
 ; Restos del nombre anterior de la app
 Type: files; Name: "{app}\Anonimizador.exe"
 Type: files; Name: "{autoprograms}\Anonimizador.lnk"
@@ -34,7 +36,7 @@ Type: files; Name: "{autodesktop}\Anonimizador.lnk"
 [Files]
 Source: "..\dist\preservatIAs\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 [Icons]
-Name: "{autoprograms}\preservatIAs"; Filename: "{app}\preservatIAs.exe"
-Name: "{autodesktop}\preservatIAs"; Filename: "{app}\preservatIAs.exe"; Tasks: escritorio
+Name: "{autoprograms}\preservatIAs"; Filename: "{app}\preservatIAs.exe"; AppUserModelID: "preservatIAs.app"
+Name: "{autodesktop}\preservatIAs"; Filename: "{app}\preservatIAs.exe"; AppUserModelID: "preservatIAs.app"; Tasks: escritorio
 [Run]
 Filename: "{app}\preservatIAs.exe"; Description: "{cm:LaunchProgram,preservatIAs}"; Flags: nowait postinstall skipifsilent

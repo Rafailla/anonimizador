@@ -16,12 +16,12 @@ def ruta_ajustes():
     return Path.home() / ".claude" / "settings.json"
 
 
-def instrucciones(bovedas, destino):
+def instrucciones(bovedas, destinos):
     lista = "\n".join(f"- {b['ruta']}" for b in bovedas) or "- [RUTA DE TU CARPETA SEGURA]"
     return ("No leas, listes, busques, copies ni modifiques nada dentro de estas carpetas, ni en sus subcarpetas:\n" + lista +
             "\n\nNo uses scripts ni comandos para llegar a su contenido.\n"
             "Si una tarea parece necesitar una de esas carpetas, detente y pregúntame.\n"
-            f"Trabaja solo con esta carpeta: {destino or '[RUTA DE LA CARPETA CON LAS COPIAS]'}")
+            "Trabaja solo con estas carpetas:\n" + ("\n".join(f"- {d}" for d in destinos) or "- [RUTA DE LA CARPETA CON LAS COPIAS]"))
 
 
 def reglas(bovedas):
@@ -48,13 +48,13 @@ def _leer():
     raise ErrorAviso("El archivo de ajustes de Claude Code tiene un formato que no reconozco. No lo he tocado: copia la regla y añádela a mano.")
 
 
-def estado(bovedas, destino):
+def estado(bovedas, destinos):
     rs = reglas(bovedas)
     try:
         puestas, error = set(_leer().get("permissions", {}).get("deny", [])), ""
     except ErrorAviso as e:
         puestas, error = set(), str(e)
-    return {"instrucciones": instrucciones(bovedas, destino), "regla": json.dumps({"permissions": {"deny": rs}}, ensure_ascii=False, indent=2),
+    return {"instrucciones": instrucciones(bovedas, destinos), "destinos": destinos, "regla": json.dumps({"permissions": {"deny": rs}}, ensure_ascii=False, indent=2),
             "archivo": str(ruta_ajustes()), "hay_claude_code": ruta_ajustes().parent.is_dir(), "faltan": [r for r in rs if r not in puestas],
             "protegidas": [b["id"] for b in bovedas if all(r in puestas for r in reglas([b]))], "error": error, "windows": sys.platform == "win32"}
 

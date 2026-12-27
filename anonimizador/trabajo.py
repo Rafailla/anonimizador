@@ -2,11 +2,12 @@
 import os
 import re
 import threading
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from pathlib import Path, PurePosixPath
 
 from .boveda import _escribir, es_boveda
-from .bovedas import ruta_libre
+from .errores import explicar
+from .bovedas import SUFIJO_COPIAS, larga, ruta_libre
 from .deteccion import Detector, Region, paises, prioridad
 from .formatos import EXTENSIONES, ErrorFormato, abrir
 from .texto import Sustituidor, clave, etiqueta_segura, patron_valor, plegar
@@ -22,7 +23,7 @@ class ErrorTrabajo(Exception):
 class Servicio:
     def __init__(self, ajustes, secretos, bovedas):
         self.ajustes, self.secretos, self.bovedas = ajustes, secretos, bovedas
-        self.region = Region(ajustes["region"])
+        self.region = Region(ajustes["region"] if ajustes["region"] in {p["id"] for p in paises()} else "es")
         self.cerrojo = threading.RLock()
         self.seleccion, self.docs, self.valores = None, OrderedDict(), OrderedDict()
         self.progreso = {"estado": "inactivo", "hechos": 0, "total": 0}
@@ -67,7 +68,7 @@ class Servicio:
                 raiz_unica = r.name
                 for d, subs, nombres in os.walk(r):
                     subs[:] = sorted(s for s in subs if not s.startswith(".") and not (Path(d) / s).is_symlink()
-                                     and not es_boveda(Path(d) / s) and str(Path(d) / s) != destino)
+                                     and not es_boveda(Path(d) / s) and str(Path(d) / s) != destino and not s.endswith(SUFIJO_COPIAS))
                     for n in sorted(nombres):
                         p = Path(d) / n
                         if self._vale(n) and not p.is_symlink():
@@ -81,6 +82,10 @@ class Servicio:
                     docs.append({"rel": r.name, "fuente": {"tipo": "disco", "ruta": str(r)}})
                 else:
                     saltados += 1
+        repetidos = {k for k, n in Counter(d["rel"] for d in docs).items() if n > 1}
+        for d in docs:  # dos archivos sueltos con el mismo nombre se distinguen por su carpeta
+            if d["rel"] in repetidos:
+                d["rel"] = f"{Path(d['fuente']['ruta']).parent.name}/{d['rel']}"
         self._nueva_seleccion(raiz_unica if len(rutas) == 1 and raiz_unica else "Archivos elegidos", docs, saltados)
 
     def elegir_boveda(self, i, rutas=("",)):
@@ -110,7 +115,7 @@ class Servicio:
 
     def ver_seleccion(self):
         s = self.seleccion
-        return s and {"titulo": s["titulo"], "saltados": s["saltados"], "boveda": s["boveda"],
+        return s and {"titulo": s["titulo"], "saltados": s["saltados"],
                       "boveda": s["boveda"], "docs": [{"rel": d["rel"], "fuente": d["fuente"]} for d in s["docs"]]}
 
     # ---------- lectura con memoria corta ----------
@@ -184,7 +189,9 @@ class Servicio:
                 with self.cerrojo:  # la librería de PDF no admite uso simultáneo
                     doc = self._original(d["fuente"])
                     unidades = [] if doc.bloqueo else doc.unidades()
-                d["avisos"], d["imagenes"] = doc.avisos, doc.imagenes
+                d["avisos"], d["imagenes"] = list(doc.avisos), doc.imagenes
+                if not det.modelo():
+                    d["avisos"].insert(0, "El reconocimiento de nombres no funciona en este equipo. Busca tú los nombres y ocúltalos a mano.")
                 if doc.bloqueo:
                     d["error"] = doc.bloqueo
                 else:
@@ -310,9 +317,20 @@ class Servicio:
 
     def texto_para_ia(self, i):
         """Texto del resultado en orden de lectura, con cada etiqueta en su sitio."""
-        doc = self._abrir({"tipo": "trabajo", "doc": i, "lado": "original"})
+        # Una vez guardada, vale la copia: la carpeta segura puede estar ya cerrada
+        doc = self._abrir({"tipo": "trabajo", "doc": i, "lado": "resultado" if self._doc(i)["exportado"] else "original"})
         s = self.sustituidor()
-        return "\n".join(s.aplicar(t) for _, t in doc.textos())
+        self.secretos.guardar()  # el texto sale de la app: sus etiquetas no se pueden volver a repartir
+        # Primero se une todo: un dato puede estar partido en dos líneas
+        with self.cerrojo:
+            texto = s.aplicar(doc.para_ia() if hasattr(doc, "para_ia") else "\n".join(t for _, t in doc.textos()))
+        if s.buscar(texto):
+            raise ErrorTrabajo("Han quedado datos sin quitar. No se ha copiado el texto.")
+        return texto
+
+    def pendientes(self):
+        """Documentos revisados que se perderían al salir."""
+        return self.progreso["estado"] == "listo" and any(not d["exportado"] and not d["error"] for d in self.docs.values())
 
     # ---------- exportar ----------
     def exportar(self, destino):
@@ -332,17 +350,19 @@ class Servicio:
                     datos = self._resultado(d)
                     if abrir(datos, d["ext"]).restos(sust):
                         raise ErrorTrabajo("Han quedado datos sin quitar. No se ha guardado la copia.")
-                    p = ruta_libre(destino.joinpath(*[_nombre_limpio(x, sust) for x in PurePosixPath(d["rel"]).parts]))
+                    p = ruta_libre(destino.joinpath(*self._ruta_copia(d, destino, sust)))
+                    if any(es_boveda(x) for x in p.parents):
+                        raise ErrorTrabajo("La copia quedaría dentro de una carpeta segura. Elige otra carpeta.")
+                    corta, p = p, larga(p)
                     p.parent.mkdir(parents=True, exist_ok=True)
                     _escribir(p, datos)
                     if abrir(p.read_bytes(), d["ext"]).restos(sust):
                         p.unlink()
                         raise ErrorTrabajo("La comprobación final ha fallado. Se ha borrado la copia.")
                     d["exportado"] = str(p)
-                    hechos.append({"doc": d["id"], "rel": p.relative_to(destino).as_posix(), "ruta": str(p)})
+                    hechos.append({"doc": d["id"], "rel": corta.relative_to(destino).as_posix(), "ruta": str(p)})
                 except Exception as e:
-                    propio = type(e).__module__.startswith("anonimizador")
-                    fallos.append({"nombre": d["nombre"], "error": str(e) if propio else "No se ha podido guardar la copia."})
+                    fallos.append({"nombre": d["nombre"], "error": explicar(e, "No se ha podido guardar la copia.")})
             quedan = any(not d["exportado"] and not d["error"] for d in self.docs.values())
         if self.ajustes["recordar_destino"]:
             self.ajustes.guardar(ultimo_destino=str(destino))
@@ -351,16 +371,29 @@ class Servicio:
             cerradas = self.bovedas.cerrar_tareas({d["fuente"].get("id") for d in self.docs.values()} - {None}, True)
         return {"hechos": hechos, "fallos": fallos, "quedan": quedan, "cerradas": cerradas, "destino": str(destino)}
 
-    def descartar(self):
+    def _ruta_copia(self, d, destino, sust):
+        """La copia nunca se llama como el original: así no se mezclan aunque estén en el mismo sitio."""
+        ps = [_nombre_limpio(x, sust) for x in PurePosixPath(d["rel"]).parts]
+        propia = d["fuente"]["tipo"] == "boveda" and self.bovedas._info(d["fuente"]["id"]).get("copias")
+        if propia and Path(propia) == destino:
+            return ps[1:]
+        if len(ps) > 1:
+            return ps if ps[0].endswith(SUFIJO_COPIAS) else [ps[0] + SUFIJO_COPIAS] + ps[1:]
+        p = Path(ps[0])
+        return [ps[0] if p.stem.endswith(SUFIJO_COPIAS) else p.stem + SUFIJO_COPIAS + p.suffix]
+
+    def descartar(self, conservar=False):
         with self.cerrojo:
             ids = {d["fuente"].get("id") for d in self.docs.values()} | {self.seleccion and self.seleccion["boveda"]}
             guardado = any(d["exportado"] for d in self.docs.values())
             self._ronda += 1
-            self.docs, self.seleccion = OrderedDict(), None
+            self.docs = OrderedDict()
+            if not conservar:
+                self.seleccion = None
             self.valores.clear()
             self._cache.clear()
             self.progreso = {"estado": "inactivo", "hechos": 0, "total": 0}
-        return self.bovedas.cerrar_tareas(ids - {None}, guardado)
+        return [] if conservar else self.bovedas.cerrar_tareas(ids - {None}, guardado)
 
     # ---------- visor ----------
     def ver(self, f):

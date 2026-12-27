@@ -62,6 +62,12 @@ class Sustituidor:
         return "".join(salida) + texto[pos:]
 
 
+def inequivoco(texto: str) -> bool:
+    """¿Es un dato aunque aparezca entre medidas y códigos internos? «12» o «auto» no; un nombre completo o un teléfono sí."""
+    t = texto.strip()
+    return "@" in t or bool(re.search(r"[^\W\d_]\W+[^\W\d_]", t)) or sum(c.isdigit() for c in t) >= 8
+
+
 def etiqueta_segura(etiqueta: str) -> str:
     """Etiqueta sin corchetes, para nombres de archivo, hojas y atributos."""
     return etiqueta.strip("[]")

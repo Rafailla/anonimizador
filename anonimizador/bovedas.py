@@ -1,6 +1,8 @@
 """Gestión de varias carpetas seguras: abrir, cerrar, convertir y cierre automático."""
 import hashlib
 import os
+import stat
+import re
 import shutil
 import sys
 import threading
@@ -9,7 +11,9 @@ import uuid
 from pathlib import Path
 
 from .boveda import CONFIG, Boveda, ErrorBoveda, es_boveda
+from .errores import explicar
 
+SUFIJO_COPIAS = " - preservatIAzado"
 NUBES = ("onedrive", "dropbox", "google drive", "googledrive", "icloud", "mobile documents", "cloudstorage")
 
 
@@ -61,6 +65,22 @@ class GestorBovedas:
         if carpeta and (es_boveda(carpeta) or any(es_boveda(p) for p in Path(carpeta).parents)):
             raise ErrorBoveda("Esa carpeta es segura o está dentro de una. Elige una carpeta normal: la IA no puede leer las cifradas.")
         self.ajustes.guardar(bovedas=[b | {"copias": carpeta} if b["id"] == i else b for b in self.ajustes["bovedas"]])
+
+    def propuesta_copias(self, i):
+        b = self._info(i)
+        return {"donde": str(Path(b["ruta"]).parent), "nombre": b["nombre"] + SUFIJO_COPIAS}
+
+    def crear_copias(self, i, donde, nombre):
+        """Crea la carpeta normal de copias. Si el nombre está ocupado no la mezcla con otra: avisa."""
+        self._info(i)
+        p = Path(donde) / _nombre_valido(nombre)
+        if es_boveda(donde) or any(es_boveda(x) for x in p.parents):
+            raise ErrorBoveda("Ese sitio es una carpeta segura o está dentro de una. Elige otro: la IA no puede leer las cifradas.")
+        if p.exists():
+            raise ErrorBoveda(f"Ya hay algo con el nombre «{p.name}» en ese sitio. Escribe otro nombre o elige la carpeta que ya existe.")
+        p.mkdir()
+        self.poner_copias(i, str(p))
+        return str(p)
 
     def quitar(self, i):
         self.cerrar(i)
@@ -152,31 +172,46 @@ class GestorBovedas:
 
     # ---------- importar y extraer ----------
     def importar(self, i, rutas, destino=""):
-        b, n = self.boveda(i), 0
+        b, n, fallos = self.boveda(i), 0, []
+        if any(es_boveda(r) or any(es_boveda(p) for p in Path(r).parents) for r in rutas):
+            raise ErrorBoveda("Eso es una carpeta segura o está dentro de una: ya está cifrado. Ábrela en la app y saca una copia.")
         for r in map(Path, rutas):
             if r.is_dir():  # también las carpetas vacías
                 for d, subs, _ in os.walk(r):
-                    subs[:] = [s for s in subs if not (Path(d) / s).is_symlink()]
+                    subs[:] = [s for s in subs if not (Path(d) / s).is_symlink() and not es_boveda(Path(d) / s)]
                     b.crear_carpeta(f"{destino}/{r.name}/{Path(d).relative_to(r).as_posix()}".removesuffix("/."))
-            lista = [(p, f"{r.name}/{p.relative_to(r).as_posix()}") for p in _archivos(r)] if r.is_dir() else [(r, r.name)]
+            lista = [(p, f"{r.name}/{p.relative_to(r).as_posix()}") for p in _archivos(r) if not any(es_boveda(x) for x in p.parents)] if r.is_dir() else [(r, r.name)]
             for p, rel in lista:
-                datos = p.read_bytes()
+                try:
+                    datos = larga(p).read_bytes()
+                except OSError:
+                    fallos.append(p.name)
+                    continue
                 rel = _libre(b, f"{destino}/{rel}".strip("/"))
                 b.escribir(rel, datos)
                 if _huella(b.leer(rel)) != _huella(datos):
                     raise ErrorBoveda(f"No se ha podido comprobar la copia de {p.name}.")
                 n += 1
+        if fallos:
+            raise ErrorBoveda(f"Añadidos: {n}. No se han podido leer {len(fallos)}: {_algunos(fallos)}. Ciérralos en otros programas y añádelos otra vez.")
         return n
 
     def extraer(self, i, rutas, destino):
         b, n = self.boveda(i), 0
+        if es_boveda(destino) or any(es_boveda(p) for p in Path(destino).parents):
+            raise ErrorBoveda("Ese sitio está dentro de una carpeta segura. Elige una carpeta normal para la copia sin cifrar.")
         for r in rutas:
             base = r.rsplit("/", 1)[0] + "/" if "/" in r else ""
             es_carpeta = any(t == "carpeta" and f"{base}{x}" == r for x, t, _ in b.listar(base.strip("/")))
             for a in (list(b.recorrer(r)) if es_carpeta else [r]):
-                p = ruta_libre(Path(destino) / a[len(base):])
+                p = ruta_libre(larga(Path(destino).joinpath(*map(_nombre_de_disco, a[len(base):].split("/")))))
+                if any(es_boveda(x) for x in p.parents):
+                    raise ErrorBoveda("Ese sitio está dentro de una carpeta segura. Elige una carpeta normal para la copia sin cifrar.")
+                datos = b.leer(a)
                 p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_bytes(b.leer(a))
+                p.write_bytes(datos)
+                if p.read_bytes() != datos:
+                    raise ErrorBoveda(f"No se ha podido comprobar la copia de {a.rsplit('/', 1)[-1]}.")
                 n += 1
         return n
 
@@ -285,7 +320,7 @@ class GestorBovedas:
                     c["hechos"] += 1
                 c["estado"] = "lista"
             except Exception as e:
-                c["estado"], c["error"] = "error", str(e) or "No se ha podido leer algún archivo."
+                c["estado"], c["error"] = "error", explicar(e, "No se ha podido leer algún archivo.")
         threading.Thread(target=trabajo, daemon=True).start()
         return i, rec
 
@@ -302,11 +337,21 @@ class GestorBovedas:
             raise ErrorBoveda("Hay accesos directos que no se han copiado. Revisa la carpeta y bórrala tú.")
         b, origen = self.boveda(i), Path(c["origen"])
         actuales = {p.relative_to(origen).as_posix(): p for p in _archivos(origen)}
-        if set(actuales) != set(c["huellas"]):
+        if set(actuales) != set(c["huellas"]) and not (c.get("a_medias") and set(actuales) <= set(c["huellas"])):
             raise ErrorBoveda("La carpeta original ha cambiado desde la copia. No se ha borrado nada.")
         for rel, p in actuales.items():
             if not _huella(p.read_bytes()) == c["huellas"][rel] == _huella(b.leer(rel)):
                 raise ErrorBoveda(f"{p.name} ha cambiado desde la copia. No se ha borrado nada.")
+        quedan = []
+        for p in actuales.values():
+            try:
+                larga(p).chmod(stat.S_IWRITE | stat.S_IREAD)  # los de solo lectura no se dejan borrar
+                larga(p).unlink()
+            except OSError:
+                quedan.append(p.name)
+        if quedan:
+            c["a_medias"] = True
+            raise ErrorBoveda(f"Se han borrado todos menos {len(quedan)}: {_algunos(quedan)}. Ciérralos en otros programas y pulsa otra vez. La copia cifrada está completa.")
         shutil.rmtree(origen)
         c["estado"] = "original borrado"
 
@@ -342,6 +387,25 @@ def _libre(b, ruta):
     while b.existe(r):
         r, k = f"{base} ({k}){punto}{ext}", k + 1
     return r
+
+
+def larga(p):
+    """Windows no guarda rutas de más de 260 letras sin este prefijo."""
+    p = Path(p)
+    if sys.platform != "win32" or len(str(p)) < 240 or str(p).startswith("\\\\"):
+        return p
+    return Path("\\\\?\\" + os.path.abspath(p))
+
+
+def _nombre_de_disco(nombre):
+    """Un nombre creado en Mac puede llevar símbolos que Windows no admite."""
+    if sys.platform != "win32":
+        return nombre
+    return re.sub(r'[<>:"|?*\\\x00-\x1f]|[. ]+$', "_", nombre)
+
+
+def _algunos(nombres):
+    return ", ".join(nombres[:5]) + ("…" if len(nombres) > 5 else "")
 
 
 def ruta_libre(p: Path):

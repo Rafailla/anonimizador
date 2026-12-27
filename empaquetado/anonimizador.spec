@@ -7,7 +7,8 @@ from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 raiz = Path(SPECPATH).parent
 version = re.search(r'VERSION = "([^"]+)"', (raiz / "anonimizador" / "__init__.py").read_text("utf-8")).group(1)
-datos = [(str(raiz / "anonimizador" / "ui"), "anonimizador/ui"), (str(raiz / "anonimizador" / "config"), "anonimizador/config")]
+datos = [(str(raiz / "anonimizador" / "ui"), "anonimizador/ui"), (str(raiz / "anonimizador" / "config"), "anonimizador/config"),
+         (str(raiz / "empaquetado" / "icono.ico"), "anonimizador")]
 binarios, ocultos = [], collect_submodules("anonimizador") + ["keyring.backends.Windows", "keyring.backends.macOS"]
 for paquete in ("es_core_news_md", "spacy", "thinc", "blis", "cymem", "preshed", "murmurhash", "srsly", "catalogue", "confection"):
     d, b, o = collect_all(paquete, filter_submodules=lambda n: ".tests" not in n)

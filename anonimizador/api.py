@@ -12,8 +12,9 @@ from .almacen import TIEMPOS, Ajustes, Secretos
 from .boveda import CONFIG, ErrorBoveda
 from .bovedas import GestorBovedas, buscar_cryptomator
 from .deteccion import paises
+from .errores import explicar
 from .formatos import EXTENSIONES
-from .trabajo import Servicio
+from .trabajo import ErrorTrabajo, Servicio
 
 GUIA = Path(__file__).parent / "config" / "guia.json"
 WEB_CRYPTOMATOR = "https://cryptomator.org/downloads/"
@@ -35,21 +36,14 @@ class Api:
         try:
             return {"ok": f(**(args or {}))}
         except Exception as e:
-            if type(e).__module__.startswith("anonimizador"):
-                return {"error": str(e)}
-            logging.getLogger("anonimizador").error("Fallo en %s: %s", nombre, type(e).__name__)  # sin datos personales
-            if isinstance(e, PermissionError):
-                return {"error": "El sistema no permite acceder a ese archivo o carpeta."}
-            if isinstance(e, FileNotFoundError):
-                return {"error": "Ese archivo o carpeta ya no está ahí."}
-            if isinstance(e, OSError):
-                return {"error": "No se ha podido leer o guardar. Comprueba el espacio libre y los permisos."}
-            return {"error": "Algo ha fallado. Prueba otra vez."}
+            if not type(e).__module__.startswith("anonimizador"):
+                logging.getLogger("anonimizador").error("Fallo en %s: %s", nombre, type(e).__name__)  # sin datos personales
+            return {"error": explicar(e)}
 
     # ---------- general ----------
     def m_inicio(self):
         return {"version": VERSION, "mac": sys.platform == "darwin", "ajustes": self._ver_ajustes(), "bovedas": self._bovedas.lista(),
-                "categorias": self._servicio.categorias(), "mi_lista": self._secretos.datos["mi_lista"], "aviso": self._secretos.error,
+                "categorias": self._servicio.categorias(), "mi_lista": self._secretos.datos["mi_lista"], "aviso": " ".join(x for x in (self._ajustes.error, self._secretos.error) if x),
                 "tiempos": TIEMPOS, "paises": paises(), "extensiones": sorted(EXTENSIONES)}
 
     def _ver_ajustes(self):
@@ -81,6 +75,8 @@ class Api:
         return vistas
 
     def m_borrar_equivalencias(self):
+        if self._servicio.pendientes() or self._servicio.progreso["estado"] == "analizando":
+            raise ErrorTrabajo("Tienes una revisión sin guardar que usa esta tabla. Guárdala o empieza de nuevo antes de borrar.")
         self._secretos.borrar_equivalencias()
 
     def m_restaurar(self, texto):
@@ -110,13 +106,13 @@ class Api:
         try:
             return {"ok": self._elegido(rutas)}
         except Exception as e:
-            return {"error": str(e) if type(e).__module__.startswith("anonimizador") else "No se ha podido leer lo que has soltado."}
+            return {"error": explicar(e, "No se ha podido leer lo que has soltado.")}
 
     def _importar_soltados(self, destino, rutas):
         try:
             return {"n": self._bovedas.importar(destino["id"], rutas, destino["ruta"])}
         except Exception as e:
-            return {"error": str(e) if type(e).__name__.startswith("Error") else "No se han podido añadir todos los archivos."}
+            return {"error": explicar(e, "No se han podido añadir todos los archivos.")}
 
     def m_seleccion(self):
         return self._servicio.ver_seleccion()
@@ -160,8 +156,8 @@ class Api:
     def m_exportar(self, destino):
         return self._servicio.exportar(destino)
 
-    def m_descartar(self):
-        return self._servicio.descartar()
+    def m_descartar(self, conservar=False):
+        return self._servicio.descartar(conservar)
 
     # ---------- visor ----------
     def m_ver(self, fuente):
@@ -191,9 +187,27 @@ class Api:
     def m_donde(self, titulo="Elegir carpeta"):
         return self._dialogos.carpeta(titulo)
 
-    def m_boveda_crear(self, donde, nombre, clave):
+    def m_boveda_crear(self, donde, nombre, clave, copias=""):
+        """La carpeta segura manda: si falla la de copias, se avisa, pero la clave de recuperación se entrega igual."""
         i, rec = self._bovedas.crear(donde, nombre, clave)
-        return {"id": i, "recuperacion": rec}
+        return {"id": i, "recuperacion": rec, "aviso": self._crear_copias(i, donde, copias)}
+
+    def _crear_copias(self, i, donde, nombre):
+        if not nombre.strip():
+            return ""
+        try:
+            self._bovedas.crear_copias(i, donde, nombre)
+            return ""
+        except ErrorBoveda as e:
+            return "No se ha creado la carpeta de copias. " + str(e)
+        except OSError:
+            return "No se ha podido crear la carpeta de copias. Elígela dentro de la carpeta segura."
+
+    def m_boveda_propuesta_copias(self, id):
+        return self._bovedas.propuesta_copias(id)
+
+    def m_boveda_crear_copias(self, id, donde, nombre):
+        return self._bovedas.crear_copias(id, donde, nombre)
 
     def m_boveda_anadir(self):
         r = self._dialogos.carpeta("Elegir una carpeta segura que ya existe")
@@ -288,7 +302,9 @@ class Api:
 
     # ---------- proteger de la IA ----------
     def m_aviso_ia(self):
-        return aviso_ia.estado(self._bovedas.lista(), self._ajustes["ultimo_destino"])
+        bs = self._bovedas.lista()
+        destinos = [b["copias"] for b in bs if b["copias_existe"]] + [d for d in [self._ajustes["ultimo_destino"]] if d and Path(d).is_dir()]
+        return aviso_ia.estado(bs, list(dict.fromkeys(destinos)))
 
     def m_bloquear_claude_code(self):
         return aviso_ia.aplicar(self._bovedas.lista())

@@ -5,6 +5,7 @@ import os
 import re
 import sys
 import threading
+import time
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
@@ -38,11 +39,20 @@ def carpeta_datos():
 class Ajustes(dict):
     def __init__(self):
         super().__init__(json.loads(json.dumps(AJUSTES)))
-        self.ruta = carpeta_datos() / "ajustes.json"
+        self.ruta, self.error = carpeta_datos() / "ajustes.json", ""
         try:
-            self.update({k: v for k, v in json.loads(self.ruta.read_text("utf-8")).items() if k in AJUSTES})
-        except (OSError, ValueError):
+            leido = json.loads(self.ruta.read_text("utf-8"))
+            self.update({k: v for k, v in leido.items() if k in AJUSTES and isinstance(v, type(AJUSTES[k]))})
+            self["bovedas"] = [b for b in self["bovedas"] if isinstance(b, dict) and {"id", "nombre", "ruta"} <= set(b)]
+        except OSError:
             pass
+        except (ValueError, AttributeError):  # se aparta para no perderlo al guardar encima
+            aparte = self.ruta.with_name("ajustes-estropeado.json")
+            try:
+                os.replace(self.ruta, aparte)
+            except OSError:
+                pass
+            self.error = "Los ajustes estaban dañados y se han puesto los de fábrica. Tus carpetas seguras no se han tocado: añádelas otra vez en «Carpetas seguras»."
 
     def guardar(self, **cambios):
         self.update({k: v for k, v in cambios.items() if k in AJUSTES})
@@ -63,6 +73,16 @@ def _clave_sistema():
     return base64.b64decode(k)
 
 
+def _leer(ruta, intentos=5):
+    for n in range(intentos):
+        try:
+            return ruta.read_bytes()
+        except OSError:
+            if n == intentos - 1:
+                raise
+            time.sleep(.3)
+
+
 class Secretos:
     """Equivalencias etiqueta → dato real y «mi lista». Siempre cifrados en disco."""
 
@@ -76,9 +96,11 @@ class Secretos:
             return
         if self.ruta.exists():
             try:
-                b = self.ruta.read_bytes()
+                b = _leer(self.ruta)
                 self.datos.update(json.loads(AESGCM(self._k).decrypt(b[:12], b[12:], b"v1")))
-            except (InvalidTag, ValueError, OSError):
+            except OSError:  # otro programa la tiene ocupada: no se toca ni se guarda encima
+                self.disponible, self.error = False, "Otro programa está usando la tabla de equivalencias. Cierra la app y ábrela otra vez antes de anonimizar."
+            except (InvalidTag, ValueError):
                 os.replace(self.ruta, self.ruta.with_suffix(".ilegible"))
                 self.error = "No se ha podido leer la tabla de equivalencias anterior. Se ha apartado y se empieza una nueva."
 
@@ -124,5 +146,6 @@ class Secretos:
 
     def borrar_equivalencias(self):
         with self.cerrojo:
-            self.datos.update(etiquetas={}, claves={}, contadores={})
+            # Los contadores siguen: una etiqueta antigua nunca debe apuntar a otra persona
+            self.datos.update(etiquetas={}, claves={})
             self.guardar()

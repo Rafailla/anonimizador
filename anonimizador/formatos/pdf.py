@@ -4,6 +4,7 @@ import re
 
 import pymupdf
 
+from ..texto import inequivoco
 from . import ErrorFormato
 
 pymupdf.TOOLS.mupdf_display_errors(False)
@@ -161,14 +162,22 @@ class DocPDF:
         for i in range(len(self.doc)):
             t = self._pagina(i)[0]
             hallados += [t[a:b] for a, b, _ in sust.buscar(t)]
-        for x in range(1, self.doc.xref_length()):  # objetos internos del archivo
-            obj = self.doc.xref_object(x, compressed=True)
-            obj += " " + " ".join(_hex(h) for h in re.findall(r"<((?:[0-9A-Fa-f]{2})+)>", obj))
-            hallados += [obj[a:b] for a, b, _ in sust.buscar(obj)]
-        for p in self.doc:
-            crudo = p.read_contents().decode("latin-1")
-            hallados += [crudo[a:b] for a, b, _ in sust.buscar(crudo)]
+        # Dentro del archivo hay medidas y códigos: un «12» solo cuenta si está en un texto
+        internos = [self.doc.xref_object(x, compressed=True) for x in range(1, self.doc.xref_length())]
+        for crudo in internos + [p.read_contents().decode("latin-1") for p in self.doc]:
+            hallados += [crudo[a:b] for a, b, _ in sust.buscar(crudo) if inequivoco(crudo[a:b])]
+            escrito = _cadenas(crudo)
+            hallados += [escrito[a:b] for a, b, _ in sust.buscar(escrito)]
         return hallados
+
+
+def _cadenas(crudo):
+    """Textos entre paréntesis o en hexadecimal. Los trozos de una misma línea, «[(Lau)-20(ra)]», se unen."""
+    una = r"\((?:\\.|[^\\()])*\)|(?<!<)<(?:[0-9A-Fa-f]{2})+>(?!>)"
+    sal = []
+    for m in re.finditer(rf"\[(?:[^\[\]()<>]|{una})*\]|{una}", crudo, re.S):
+        sal.append("".join(re.sub(r"\\(.)", r"\1", x[1:-1]) if x[0] == "(" else _hex(x[1:-1]) for x in re.findall(una, m.group(), re.S)))
+    return "\n".join(sal)
 
 
 def _hex(h):

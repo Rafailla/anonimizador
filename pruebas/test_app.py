@@ -9,7 +9,7 @@ import pytest
 
 from anonimizador.boveda import Boveda, ClaveIncorrecta, ErrorBoveda
 from anonimizador.deteccion import Detector, Region, valida_dni, valida_iban
-from anonimizador.formatos import abrir
+from anonimizador.formatos import ErrorFormato, abrir
 from anonimizador.texto import Sustituidor
 
 CRUDOS = ["Ejemplo", "EJEMPLO", "12345678Z", "612345678", "612 345 678", "1234567 40", "Inventada", "2100 0418", "maria@"]
@@ -79,7 +79,7 @@ def test_flujo_completo(api, papeles, tmp_path):
     assert "error" in api.llamar("anadir_dato", {"doc": pdf, "texto": "no aparece"})
     r = ok(api.llamar("exportar", {"destino": str(destino)}))
     assert not r["fallos"] and not r["quedan"]
-    assert {x["rel"] for x in r["hechos"]} == {"Papeles/Nóminas/2026/Nomina_PERSONA_1.pdf", "Papeles/Contratos/Contrato.docx", "Papeles/Gastos.xlsx"}
+    assert {x["rel"] for x in r["hechos"]} == {"Papeles - preservatIAzado/" + x for x in ("Nóminas/2026/Nomina_PERSONA_1.pdf", "Contratos/Contrato.docx", "Gastos.xlsx")}
     for x in r["hechos"]:
         c = contenido(x["ruta"])
         for crudo in CRUDOS:
@@ -96,7 +96,7 @@ def test_flujo_completo(api, papeles, tmp_path):
     api._dialogos.sig = [str(papeles)]
     ok(api.llamar("elegir_carpeta"))
     t = analizar(api, ["Papeles/Gastos.xlsx"])
-    assert ok(api.llamar("exportar", {"destino": str(destino)}))["hechos"][0]["rel"] == "Papeles/Gastos (2).xlsx"
+    assert ok(api.llamar("exportar", {"destino": str(destino)}))["hechos"][0]["rel"] == "Papeles - preservatIAzado/Gastos (2).xlsx"
 
 
 def test_buscador(api, papeles):
@@ -135,7 +135,7 @@ def test_varias_carpetas_seguras(api, papeles, tmp_path):
     d = tmp_path / "salida"
     d.mkdir()
     ok(api.llamar("exportar", {"destino": str(d)}))
-    assert (d / "Casa/Papeles/Contratos/Contrato.docx").exists()
+    assert (d / "Casa - preservatIAzado/Papeles/Contratos/Contrato.docx").exists()
     assert not ok(api.llamar("estado"))["bovedas"][0]["abierta"]  # se cierra al terminar
     ok(api.llamar("boveda_recuperar", {"id": casa, "recuperacion": ids[0]["recuperacion"].lower(), "nueva": "clave nueva 123"}))
     with pytest.raises(ClaveIncorrecta):
@@ -410,6 +410,177 @@ def test_carpeta_de_copias(api, tmp_path, monkeypatch):
     ok(api.llamar("boveda_copias", {"id": i, "quitar": True}))
     assert "No encuentro" in api.llamar("boveda_abrir_copias", {"id": i})["error"]
     assert ok(api.llamar("estado"))["bovedas"][0]["copias"] == ""
+
+
+def test_copias_con_nombre_propio(api, tmp_path):
+    r = ok(api.llamar("boveda_crear", {"donde": str(tmp_path), "nombre": "Casa", "clave": "una clave larga", "copias": "Casa - preservatIAzado"}))
+    p = tmp_path / "Casa - preservatIAzado"
+    assert p.is_dir() and not r["aviso"] and ok(api.llamar("estado"))["bovedas"][0]["copias"] == str(p)
+    r = ok(api.llamar("boveda_crear", {"donde": str(tmp_path), "nombre": "Otra", "clave": "una clave larga", "copias": "Casa"}))
+    assert r["recuperacion"] and "Ya hay algo" in r["aviso"]
+    i = r["id"]
+    s = ok(api.llamar("boveda_propuesta_copias", {"id": i}))
+    assert s == {"donde": str(tmp_path), "nombre": "Otra - preservatIAzado"}
+    assert "Ya hay algo" in api.llamar("boveda_crear_copias", {"id": i, "donde": str(tmp_path), "nombre": p.name})["error"]
+    assert "carpeta segura" in api.llamar("boveda_crear_copias", {"id": i, "donde": str(tmp_path / "Casa"), "nombre": "x"})["error"]
+    assert ok(api.llamar("boveda_crear_copias", {"id": i, "donde": str(tmp_path), "nombre": "Para mi IA"})) == str(tmp_path / "Para mi IA")
+
+
+def test_etiqueta_copiada_no_pasa_a_otra_persona(api, tmp_path):
+    from anonimizador.almacen import Secretos
+    f = tmp_path / "a.txt"
+    f.write_text("NIF: 12345678-Z", "utf-8")
+    api._dialogos.sig = [[str(f)]]
+    ok(api.llamar("elegir_archivos"))
+    analizar(api)
+    t = ok(api.llamar("texto_para_ia", {"doc": "0"}))
+    otro = Secretos()
+    assert "12345678-Z" in otro.restaurar(t)[0]
+    otro.borrar_equivalencias()
+    assert otro.etiqueta("87654321X", "dni", "DNI") not in t and otro.restaurar(t)[1]
+
+
+def test_importar_salta_carpetas_seguras(api, tmp_path):
+    p = tmp_path / "Papeles"
+    p.mkdir()
+    (p / "a.txt").write_text("hola", "utf-8")
+    i = ok(api.llamar("boveda_crear", {"donde": str(p), "nombre": "S", "clave": "una clave larga"}))["id"]
+    assert api._bovedas.importar(i, [str(p)]) == 1
+    assert [x["nombre"] for x in ok(api.llamar("boveda_listar", {"id": i, "ruta": "Papeles"}))] == ["a.txt"]
+
+
+def test_copia_no_se_mezcla_con_lo_original(api, tmp_path):
+    f = tmp_path / "carta.txt"
+    f.write_text("NIF: 12345678-Z", "utf-8")
+    r = ok(api.llamar("boveda_crear", {"donde": str(tmp_path), "nombre": "Casa", "clave": "una clave larga", "copias": "Mis copias"}))
+    api._bovedas.importar(r["id"], [str(f)])
+    api._dialogos.sig = [[str(f)]]
+    ok(api.llamar("elegir_archivos"))
+    analizar(api)
+    assert ok(api.llamar("exportar", {"destino": str(tmp_path)}))["hechos"][0]["rel"] == "carta - preservatIAzado.txt"
+    for destino, sale in ((tmp_path, "Casa - preservatIAzado/carta.txt"), (tmp_path / "Mis copias", "carta.txt")):
+        ok(api.llamar("boveda_abrir", {"id": r["id"], "clave": "una clave larga"}))
+        ok(api.llamar("elegir_boveda", {"id": r["id"]}))
+        analizar(api)
+        x = ok(api.llamar("exportar", {"destino": str(destino)}))
+        assert x["hechos"][0]["rel"] == sale and not x["fallos"]
+        assert "[DNI_1]" in ok(api.llamar("texto_para_ia", {"doc": "0"}))  # con la carpeta ya cerrada
+    assert not [p for p in (tmp_path / "Casa").rglob("*.txt")]
+
+
+@pytest.mark.parametrize("cod", ["utf-16", "utf-16-le"])
+def test_texto_utf16(cod):
+    datos = "NIF: 12345678-Z".encode(cod)
+    d = abrir(datos, ".txt")
+    s = Sustituidor([("12345678-Z", "[DNI_1]")])
+    assert d.bloqueo if cod == "utf-16-le" else (d.restos(s) and not abrir(d.anonimizar(s), ".txt").restos(s))
+
+
+def test_texto_para_ia_con_dato_partido(api, tmp_path):
+    f = tmp_path / "a.txt"
+    f.write_text("Cuenta ES91 2100 0418 4502\n0005 1332 fin", "utf-8")
+    api._dialogos.sig = [[str(f)]]
+    ok(api.llamar("elegir_archivos"))
+    analizar(api)
+    assert "2100" not in ok(api.llamar("texto_para_ia", {"doc": "0"}))
+    assert "sin guardar" in api.llamar("borrar_equivalencias")["error"]
+
+
+def test_arranca_con_ajustes_rotos(tmp_path, monkeypatch):
+    from anonimizador.api import Api
+    monkeypatch.setenv("ANONIMIZADOR_DATOS", str(tmp_path))
+    monkeypatch.setenv("ANONIMIZADOR_CLAVE_PRUEBAS", "a" * 43 + "=")
+    for malo in ("[]", '{"region": "zz", "cierre_minutos": "x", "bovedas": [1]}', "{"):
+        (tmp_path / "ajustes.json").write_text(malo, "utf-8")
+        a = Api()
+        assert ok(a.llamar("inicio"))["ajustes"]["cierre_minutos"] == 15
+        a._bovedas.parar()
+
+
+def _libro(tmp_path, nombre, hacer):
+    openpyxl = pytest.importorskip("openpyxl")
+    w = openpyxl.Workbook()
+    hacer(w)
+    w.save(tmp_path / nombre)
+    return openpyxl, (tmp_path / nombre).read_bytes()
+
+
+def test_excel_sigue_sano_al_ocultar_un_numero_corto(tmp_path):
+    def hacer(w):
+        for i in range(1, 20):
+            w.active.append([i, "texto", f"=A{i}+12"])
+        w.active["B12"] = "piso 12"
+    openpyxl, datos = _libro(tmp_path, "a.xlsx", hacer)
+    s = Sustituidor([("12", "[OCULTO_1]")])
+    copia = abrir(datos, ".xlsx").anonimizar(s)
+    assert not abrir(copia, ".xlsx").restos(s)
+    h = openpyxl.load_workbook(io.BytesIO(copia)).active
+    assert h["B12"].value == "piso [OCULTO_1]" and h["A12"].value == "[OCULTO_1]" and h["C3"].value == "=A3+12" and h["A13"].value == 13
+
+
+def test_excel_partes_poco_visibles(tmp_path):
+    def hacer(w):
+        w.active.title = "Ana Ruiz Gil"
+        w.create_sheet("Ruiz")["A1"] = 5
+        w.active["A1"] = 4539578763621486
+        w.active["A1"].number_format = "0"
+        w.active.cell(2, 70, "DNI 12345678Z")
+        w.active["A2"] = "='Ana Ruiz Gil'!A1+Ruiz!A1"
+        w.active.oddHeader.center.text = "Ana Ruiz Gil"
+    openpyxl, datos = _libro(tmp_path, "b.xlsx", hacer)
+    d = abrir(datos, ".xlsx")
+    todo = "\n".join(d.unidades())
+    assert "4539578763621486" in todo and "12345678Z" in todo and todo.count("Ana Ruiz Gil") >= 2
+    s = Sustituidor([("Ana Ruiz Gil", "[PERSONA_1]"), ("Ruiz", "[PERSONA_1]"), ("12345678Z", "[DNI_1]")])
+    copia = d.anonimizar(s)
+    assert not abrir(copia, ".xlsx").restos(s)
+    w = openpyxl.load_workbook(io.BytesIO(copia))
+    assert w.sheetnames == ["PERSONA_1", "PERSONA_1 (2)"] and w.worksheets[0]["A2"].value == "='PERSONA_1'!A1+'PERSONA_1 (2)'!A1"
+    assert w.worksheets[0].oddHeader.center.text == "[PERSONA_1]"
+
+
+def test_pdf_con_un_numero_corto():
+    import pymupdf
+    p = pymupdf.open()
+    p.new_page(width=595, height=842).insert_text((50, 50), "Sala 595 y sala 10")
+    s = Sustituidor([("595", "[OCULTO_1]"), ("10", "[OCULTO_2]")])
+    antes = abrir(p.tobytes(), ".pdf")
+    assert antes.restos(s)
+    assert not abrir(antes.anonimizar(s), ".pdf").restos(s)
+
+
+def test_texto_disfrazado_y_columnas():
+    with pytest.raises(ErrorFormato):
+        abrir(b"%PDF-1.7", ".txt")
+    h = {x.texto for x in Detector(Region()).detectar("id;nombre;apellidos\n1;Iker;Delgado Pinto\n2;Ana;zubiaurre etxeandia") if x.categoria == "persona"}
+    assert {"Delgado Pinto", "zubiaurre etxeandia"} <= h
+
+
+def test_el_modelo_carga_sin_abrir_antes_un_pdf():
+    import subprocess
+    import sys
+    r = subprocess.run([sys.executable, "-c", "from anonimizador.deteccion import *; assert Detector(Region()).modelo()"], cwd=Path(__file__).parent.parent)
+    assert r.returncode == 0
+
+
+def test_borrar_original_a_medias_y_extraer(api, tmp_path, monkeypatch):
+    c = tmp_path / "Mis cosas"
+    c.mkdir()
+    (c / "a.txt").write_text("a")
+    (c / "b.txt").write_text("b")
+    i = ok(api.llamar("convertir", {"origen": str(c), "clave": "una clave larga"}))["id"]
+    while ok(api.llamar("conversion", {"id": i}))["estado"] == "en curso":
+        time.sleep(.05)
+    (c / "a.txt").chmod(0o444)
+    real = Path.unlink
+    monkeypatch.setattr(Path, "unlink", lambda p, *a, **k: (_ for _ in ()).throw(PermissionError()) if p.name == "b.txt" else real(p, *a, **k))
+    assert "b.txt" in api.llamar("borrar_original", {"id": i})["error"] and [x.name for x in c.iterdir()] == ["b.txt"]
+    monkeypatch.undo()
+    monkeypatch.setenv("ANONIMIZADOR_DATOS", str(tmp_path / "datos"))
+    ok(api.llamar("borrar_original", {"id": i}))
+    assert not c.exists()
+    api._dialogos.sig = [str(tmp_path / "Mis cosas (segura)")]
+    assert "carpeta segura" in api.llamar("boveda_extraer", {"id": i, "rutas": ["a.txt"]})["error"]
 
 
 def ren_b(api, i):

@@ -4,6 +4,14 @@ import sys
 from pathlib import Path
 
 UI = Path(__file__).parent / "ui"
+IDENTIDAD = "preservatIAs.app"  # la misma que en los accesos directos del instalador
+
+
+def icono():
+    """El de la ventana y la barra de tareas. Sin esto, Windows puede enseñar uno genérico."""
+    for p in (Path(__file__).parent / "icono.ico", Path(__file__).parent.parent / "empaquetado" / "icono.ico"):
+        if p.exists():
+            return str(p)
 
 
 class Dialogos:
@@ -21,11 +29,43 @@ class Dialogos:
         return (r if isinstance(r, str) else r[0]) if r else None
 
 
+def unica():
+    """Dos ventanas a la vez repartirían las mismas etiquetas a personas distintas. Devuelve el cierre, o None si ya hay otra."""
+    from .almacen import carpeta_datos
+    d = carpeta_datos()
+    if sys.platform == "win32":
+        import ctypes
+        import hashlib
+        k, u = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.windll.user32
+        k.CreateMutexW.restype = ctypes.c_void_p
+        m = k.CreateMutexW(None, False, "preservatIAs-" + hashlib.sha256(str(d).lower().encode()).hexdigest()[:16])
+        if ctypes.get_last_error() == 183:
+            u.FindWindowW.restype = ctypes.c_void_p
+            v = ctypes.c_void_p(u.FindWindowW(None, "preservatIAs"))
+            if v.value:
+                u.ShowWindow(v, 9)
+                u.SetForegroundWindow(v)
+            return None
+        return m or True
+    import fcntl
+    f = open(d / "abierta.lock", "w")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return None
+    return f
+
+
+def apagando():
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    return bool(ctypes.windll.user32.GetSystemMetrics(0x2000))
+
+
 def autoprueba():
     """Comprueba dentro del programa empaquetado que están todas las piezas."""
     import tempfile
-
-    import pymupdf
 
     from .boveda import Boveda
     from .deteccion import Detector, Region
@@ -35,6 +75,7 @@ def autoprueba():
     assert d.modelo(), "falta el modelo de lenguaje"
     h = {x.texto for x in d.detectar("Trabajadora: María Ejemplo Ruiz, DNI 12345678Z")}
     assert {"María Ejemplo Ruiz", "12345678Z"} <= h, h
+    import pymupdf
     p = pymupdf.open()
     p.new_page().insert_text((50, 50), "DNI 12345678Z")
     s = Sustituidor([("12345678Z", "[DNI_1]")])
@@ -45,6 +86,7 @@ def autoprueba():
         b.escribir("a/b.txt", b"hola")
         assert Boveda.abrir(b.ruta, "clave de prueba").leer("a/b.txt") == b"hola"
     assert (UI / "index.html").exists() and (UI / "app.js").exists()
+    assert sys.platform != "win32" or icono(), "falta el icono"
     import webview  # noqa: F401
     if sys.platform in ("win32", "darwin"):
         import keyring
@@ -59,6 +101,9 @@ def main():
         except BaseException as e:
             print("AUTOPRUEBA FALLIDA:", repr(e))
             sys.exit(1)
+    cierre = unica()
+    if not cierre:
+        return
     import threading
 
     import webview
@@ -79,8 +124,12 @@ def main():
 
     def al_cerrar():
         # Con «Nunca», la ventana se minimiza para que la carpeta siga abierta hasta reiniciar o salir
-        if not saliendo and api._ajustes["cierre_minutos"] == 0 and api._bovedas.abiertas:
+        if not saliendo and not apagando() and api._ajustes["cierre_minutos"] == 0 and api._bovedas.abiertas:
             v.minimize()
+            return False
+        if not saliendo and not apagando() and api._servicio.pendientes():
+            # Pregunta la propia interfaz, fuera de este hilo para no bloquear la ventana
+            threading.Thread(target=lambda: v.evaluate_js("window.alCerrar()"), daemon=True).start()
             return False
         api._bovedas.parar()
         return True
@@ -104,7 +153,10 @@ def main():
         ev.drop += DOMEventHandler(soltar, True, True)
     v.events.loaded += cargada
     threading.Thread(target=lambda: api._servicio.detector().modelo(), daemon=True).start()
-    webview.start(private_mode=True)
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(IDENTIDAD)
+    webview.start(private_mode=True, icon=icono() if sys.platform == "win32" else None)
     api._bovedas.parar()
 
 

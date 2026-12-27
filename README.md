@@ -46,6 +46,9 @@ Instálala solo si te la ha dado alguien de confianza.
 - **Carpeta segura abierta:** otros programas de tu usuario podrían leer lo que esté en uso. Cerrada, solo se ven datos cifrados.
 - **Un virus puede borrar una carpeta segura** aunque no pueda leerla. Ten copias de seguridad.
 - **Sin contraseña ni clave de recuperación no hay forma de entrar.**
+- **Copias en el mismo sitio que los originales:** nunca se mezclan. La carpeta de copias se llama «<nombre> - preservatIAzado», y un archivo suelto lleva ese mismo añadido.
+- **Excel y Word:** los archivos incrustados y el contenido insertado desde otros archivos no van en la copia.
+- **PDF con un teléfono o una dirección partidos en dos líneas:** puede quedar una parte a la vista. Ocúltala a mano.
 - **Equivalencias:** se guardan cifradas en cada equipo. No pasan de Windows a Mac.
 
 ## Probar sin instalar
