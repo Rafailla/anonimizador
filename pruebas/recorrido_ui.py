@@ -137,7 +137,7 @@ with sync_playwright() as pw:
 
     # ocultar algo a mano y quitar una casilla
     pg.get_by_label("Ocultar otro texto").fill("Noviembre de 2026")
-    b("Ocultar").click()
+    b("Ocultar en todos los documentos").click()
     pg.locator("#datos").get_by_text("Añadido por ti").wait_for()
     b("Cambio siguiente").click()
     assert pg.locator(".hoja .aqui").count() >= 2

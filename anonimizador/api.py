@@ -142,10 +142,10 @@ class Api:
         return self._servicio.datos_doc(doc)
 
     def m_cambiar_dato(self, clave, activo):
-        self._servicio.cambiar_dato(clave, activo)
+        return {"recordado": self._servicio.cambiar_dato(clave, activo), "mi_lista": self._secretos.datos["mi_lista"]}
 
-    def m_anadir_dato(self, doc, texto):
-        self._servicio.anadir_dato(doc, texto)
+    def m_anadir_dato(self, doc, texto, solo=False):
+        return {"recordado": self._servicio.anadir_dato(doc, texto, bool(solo)), "mi_lista": self._secretos.datos["mi_lista"]}
 
     def m_marcar(self, doc, campo, valor):
         self._servicio.marcar(doc, campo, valor)

@@ -585,3 +585,74 @@ def test_borrar_original_a_medias_y_extraer(api, tmp_path, monkeypatch):
 
 def ren_b(api, i):
     return api.llamar("boveda_mover", {"id": i, "rutas": ["B/carta.txt"], "destino": ""})
+
+
+def _tres_cartas(api, tmp_path, textos):
+    fs = []
+    for n, t in enumerate(textos):
+        fs.append(tmp_path / f"carta{n}.txt")
+        fs[-1].write_text(t, "utf-8")
+    api._dialogos.sig = [[str(f) for f in fs]]
+    ok(api.llamar("elegir_archivos"))
+    analizar(api)
+
+
+def _claro(api, i):
+    return api._servicio.texto_para_ia(i)
+
+
+def test_lo_ocultado_a_mano_se_recuerda(api, tmp_path):
+    _tres_cartas(api, tmp_path, ["El proyecto Xoriguer sigue.", "Hablamos de xoriguer ayer."])
+    assert ok(api.llamar("anadir_dato", {"doc": "0", "texto": "Xoriguer"}))["recordado"]
+    assert "origuer" not in _claro(api, "0") + _claro(api, "1")
+    etiqueta = next(x for x in ok(api.llamar("datos_doc", {"doc": "1"})) if x["texto"] == "Xoriguer")["etiqueta"]
+    ok(api.llamar("descartar"))
+    _tres_cartas(api, tmp_path, ["Otra vez Xoriguer aquí."])
+    assert etiqueta in _claro(api, "0")
+    # Lo que ya estaba en la lista no se olvida al dejarlo visible una vez
+    d = next(x for x in ok(api.llamar("datos_doc", {"doc": "0"})) if x["texto"] == "Xoriguer")
+    assert ok(api.llamar("cambiar_dato", {"clave": d["clave"], "activo": False}))["mi_lista"] == ["Xoriguer"]
+
+
+def test_ocultar_solo_en_un_documento(api, tmp_path):
+    _tres_cartas(api, tmp_path, ["El proyecto Xoriguer sigue.", "Hablamos de Xoriguer ayer."])
+    r = ok(api.llamar("anadir_dato", {"doc": "0", "texto": "Xoriguer", "solo": True}))
+    assert not r["recordado"] and r["mi_lista"] == []
+    assert "Xoriguer" not in _claro(api, "0") and "Xoriguer" in _claro(api, "1")
+    destino = tmp_path / "copias"
+    destino.mkdir()
+    assert len(ok(api.llamar("exportar", {"destino": str(destino)}))["hechos"]) == 2
+    t = {p.name[:6]: p.read_text("utf-8") for p in destino.rglob("*.txt")}
+    assert "Xoriguer" not in t["carta0"] and "Xoriguer" in t["carta1"]
+
+
+def test_deshacer_olvida_lo_recordado(api, tmp_path):
+    _tres_cartas(api, tmp_path, ["El proyecto Xoriguer sigue."])
+    ok(api.llamar("anadir_dato", {"doc": "0", "texto": "Xoriguer"}))
+    d = next(x for x in ok(api.llamar("datos_doc", {"doc": "0"})) if x["texto"] == "Xoriguer")
+    assert ok(api.llamar("cambiar_dato", {"clave": d["clave"], "activo": False}))["mi_lista"] == []
+    assert not ok(api.llamar("anadir_dato", {"doc": "0", "texto": "El"}))["recordado"]
+
+
+def test_mi_lista_no_parte_datos_largos(api, tmp_path):
+    ok(api.llamar("guardar_mi_lista", {"palabras": ["López"]}))
+    _tres_cartas(api, tmp_path, ["Firma Ana López García en Madrid. Vive en Calle López, 12. Correo ana.lopez@x.es. Vino López."])
+    s = _claro(api, "0")
+    assert not any(x in s for x in ("Ana", "García", "López", "Calle", "ana.", "@x.es")), s
+
+
+@pytest.mark.parametrize("quien", ["MARÍA EJEMPLO RUIZ", "Koldo Zubiaurre"])
+def test_una_ficha_vertical_no_es_una_columna(quien):
+    t = f"Empresa\tTalleres Ficticios\nTrabajadora\t{quien}\nDNI\t12345678Z\nDomicilio\tCalle Inventada, 12\nPeriodo\tNoviembre de 2026\nTotal devengado\t2.000,00"
+    h = {x.texto for x in Detector(Region()).detectar(t) if x.categoria == "persona"}
+    assert quien in h and not h & {"DNI", "Domicilio", "Periodo", "Total devengado"}, h
+
+
+def test_el_qr_lleva_a_la_web_oficial():
+    import pymupdf
+    from anonimizador.api import WEB_CRYPTOMATOR
+    svg = (Path(__file__).parent.parent / "anonimizador" / "ui" / "qr-cryptomator.svg").read_bytes()
+    with pymupdf.open(stream=svg, filetype="svg") as d:
+        pix = d[0].get_pixmap(matrix=pymupdf.Matrix(8, 8), colorspace=pymupdf.csGRAY)
+    leido = pymupdf.mupdf.fz_decode_barcode_from_pixmap2(pix.this, 0)
+    assert WEB_CRYPTOMATOR in str(leido)

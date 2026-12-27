@@ -95,7 +95,9 @@ mark{color:inherit;background:var(--hi);border-radius:3px;padding:0 2px}mark.dat
 .pag{container-type:inline-size}.capa{position:absolute;inset:0;z-index:2}.pal{position:absolute;overflow:hidden;white-space:pre;line-height:1.1;color:transparent;cursor:inherit}.pal::selection{background:#6e235959;color:transparent}
 .franja{position:relative;background:var(--card);border:1px solid var(--ln);border-radius:4px;margin:47px 0 0;overflow:hidden}.franja button{position:absolute;left:1px;right:1px;height:6px;padding:0;border:0;border-radius:1px;cursor:pointer}.franja button.dato{background:var(--sib)}.franja button.sugerido{background:repeating-linear-gradient(90deg,var(--sub) 0 5px,var(--su) 5px 7px)}.franja button:hover{outline:2px solid var(--tx)}
 .leyenda{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.muestra{width:22px;height:14px;border-radius:3px}.muestra.dato{background:var(--si);border:1px solid var(--sib)}.muestra.sugerido{background:var(--su);border:1px dashed var(--sub);margin-left:12px}
-#globo{position:fixed;z-index:15;padding:6px;box-shadow:var(--flota)}
+.dos{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dos .btn{padding-inline:6px}
+#globo{position:fixed;z-index:15;padding:10px;display:flex;flex-direction:column;gap:8px;max-width:300px;box-shadow:var(--flota)}
 .ejemplo{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px}
 
 /* ---------- mascota: bocadillo de píxeles, cabe dentro del menú ---------- */
@@ -127,7 +129,7 @@ dialog form{display:flex;flex-direction:column;gap:16px}.acc{display:flex;flex-w
 .codigo{font-family:Consolas,ui-monospace,Menlo,monospace;font-size:.93rem;background:var(--bg);border:1px solid var(--ln);border-radius:var(--r1);padding:14px 16px;overflow-wrap:anywhere;user-select:all}
 #aviso{position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:20}#aviso>div{background:var(--tx);color:var(--bg);padding:10px 18px;border-radius:var(--r1);max-width:80vw;box-shadow:var(--flota)}
 #alerta{position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:20;width:min(620px,92vw)}#alerta>div{display:flex;gap:12px;align-items:center;justify-content:space-between;box-shadow:var(--flota)}
-.tarjetas{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px}.tarjetas .card{display:flex;flex-direction:column;gap:14px;align-items:flex-start}.tarjetas .card>div{flex:1}
+.tarjetas{display:grid;grid-template-columns:repeat(auto-fit,minmax(max(230px,calc(50% - 8px)),1fr));gap:16px}.tarjetas .card{display:flex;flex-direction:column;gap:14px;align-items:flex-start}.tarjetas .card>div{flex:1}
 
 /* Con sitio de sobra, el documento ocupa el alto de la ventana y no hay que bajar la página */
 @media (min-width:1101px){main:has(>.revision),main:has(>.panel){height:100vh;min-height:660px;padding-block:20px;gap:10px}main:has(>.revision)>*,main:has(>.panel)>*{flex:none}main:has(>.revision)>.cab,main:has(>.panel)>.cab{margin:0;align-items:center}main:has(>.revision) h1{font-size:1.6rem}main:has(>.revision) .nota{padding-block:7px}main>.revision{flex:1 1 0!important;min-height:260px;grid-template-rows:minmax(0,1fr)}main>.revision>.panel{height:100%;min-height:0}main>.panel{flex:1 1 0!important;height:auto!important;min-height:260px}main:has(>.revision)>.cab,main:has(>.revision)>.cab>.fila{flex-wrap:nowrap}main:has(>.revision)>.cab>div:first-child{flex:1 1 180px;min-width:150px}main:has(>.revision)>.cab .btn{flex:none}main:has(>.revision)>.cab .fila p{white-space:nowrap}main:has(>.revision)>.cab select{flex:0 1 auto;min-width:120px}}
@@ -154,3 +156,6 @@ mark.dato::before{content:"" / "se oculta: "}mark.sugerido::before{content:"" / 
 @media (max-width:1100px),(max-height:660px){.guardar{position:static;box-shadow:none}html{scroll-padding-bottom:0}}
 @media (max-width:760px){#lateral .grupo{display:none}}
 @media (forced-colors:active){.chapa,.nota,.ficha,.nav[aria-current]{border:1px solid}}
+.qr{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}
+.qr img{border:1px solid var(--ln);border-radius:10px;background:#fff}
+.pasos-movil{margin:0;padding-left:22px;display:grid;gap:6px}

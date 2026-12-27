@@ -10,7 +10,9 @@ preservatIAs: app de escritorio (Windows y Mac) que anonimiza documentos en loca
 - Las carpetas seguras guardan solo originales. Las copias anónimas van siempre a una carpeta normal (`copias` de cada una, por defecto «<nombre> - preservatIAzado»). `_ruta_copia` añade ese sufijo si el destino no es la carpeta propia.
 - `errores.py`: único sitio que traduce errores a mensajes.
 - `trabajo.py`: selección, análisis, revisión, exportación, visor y buscador. `almacen.py`: ajustes y equivalencias cifradas.
+- Lo que se oculta a mano va a «Mi lista» y vale para los próximos análisis, salvo «Solo en este documento» (`solo` en cada valor de `trabajo.py`). Una palabra de «Mi lista» nunca parte un dato más largo.
 - `aviso_ia.py`: instrucciones para la IA y bloqueo en `~/.claude/settings.json`.
+- `ui/qr-cryptomator.svg`: código QR fijo hacia `WEB_CRYPTOMATOR`. Si cambia la dirección, hay que rehacerlo (una prueba lo lee).
 - `config/guia.json`: textos y fuentes de «Riesgos de la IA». Al cambiarlos, comprobar las fuentes y la fecha `revisado`.
 - El nombre visible es preservatIAs. No cambiar el paquete `anonimizador`, la carpeta de datos, `SERVICIO` ni `AppId`: se perderían ajustes y equivalencias.
 - `api.py`: única puerta desde la interfaz (`llamar` → `m_*`). `ui/`: interfaz.

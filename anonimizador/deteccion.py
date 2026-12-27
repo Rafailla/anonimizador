@@ -206,7 +206,14 @@ class Detector:
 
     def _por_columnas(self, texto, h):
         """En una tabla, la cabecera «Apellidos» dice qué hay debajo aunque cada celda, sola, no parezca un nombre."""
-        columnas, ancho, sep = [], 0, ""
+        columnas, ancho, sep, vistos = [], 0, "", {}
+
+        def cierra():
+            # Si casi todo lo de debajo son palabras corrientes («DNI», «Domicilio»), es una ficha y no una columna de nombres
+            for xs in vistos.values():
+                if sum(x.dudoso for x in xs) * 2 <= len(xs):
+                    h.extend(xs)
+            vistos.clear()
         for linea in re.finditer(r"[^\n]+", texto):
             t = linea.group()
             if columnas and t.count(sep) + 1 == ancho:
@@ -215,17 +222,20 @@ class Detector:
                     valor = celda.strip(' "\r')
                     if k in columnas and re.search(r"[^\W\d_]{2}", valor) and len(valor.split()) <= 6 and not any(c.isdigit() for c in valor):
                         a = pos + celda.index(valor)
-                        h.append(Hallazgo(a, a + len(valor), valor, "persona", "contexto", self._evidencia(valor)[0] < COMUN, None, True))
+                        vistos.setdefault(k, []).append(Hallazgo(a, a + len(valor), valor, "persona", "contexto", self._evidencia(valor)[0] < COMUN, None, True))
                     pos += len(celda) + 1
                 continue
+            cierra()
             for s in ("\t", ";", ","):
                 celdas = [plegar(c.strip(' "\r')) for c in t.split(s)]
                 hay = [k for k, c in enumerate(celdas) if c in self.region.columnas_nombre]
-                if len(celdas) > 1 and hay and not any(c.isdigit() for c in t):
+                ficha = any(self._evidencia(c)[1] for k, c in enumerate(t.split(s)) if k not in hay)  # «Trabajadora | María Ejemplo»
+                if len(celdas) > 1 and hay and not ficha and not any(c.isdigit() for c in t):
                     columnas, ancho, sep = hay, len(celdas), s
                     break
             else:
                 columnas = []
+        cierra()
 
     def _por_institucion(self, texto, h):
         """«Hospital Universitario La Paz», «Colegio Miguel Hernández». Se para si después empieza el nombre de una persona."""
@@ -267,12 +277,12 @@ class Detector:
                 i = ultimo + 1
 
     def detectar(self, texto):
-        """Hallazgos sin solapes en un texto."""
-        h = []
+        """Hallazgos sin solapes en un texto. Los de «Mi lista» van aparte: no pueden partir un dato más largo."""
+        h, lista = [], []
         plano = plegar(texto)
         for palabra in self.mi_lista:
             for m in re.finditer(r"(?<!\w)" + r"\s+".join(map(re.escape, plegar(palabra).split())) + r"(?!\w)", plano):
-                h.append(Hallazgo(m.start(), m.end(), texto[m.start():m.end()], "mi_lista", "mi_lista"))
+                lista.append(Hallazgo(m.start(), m.end(), texto[m.start():m.end()], "mi_lista", "mi_lista"))
         for r in self.region.reglas:
             for m in r["re"].finditer(texto):
                 ok = VALIDADORES[r["validador"]](m.group()) if "validador" in r else True
@@ -291,7 +301,7 @@ class Detector:
                     h.append(Hallazgo(m.start(1), m.start(1) + len(v), v, r["categoria"], "contexto"))
         self._por_columnas(texto, h)
         self._por_nombre_pila(texto, h, lugares)
-        return self._sin_solapes(h, {c for c, d in self.region.categorias.items() if not d["activa"]})
+        return lista + self._sin_solapes(h, {c for c, d in self.region.categorias.items() if not d["activa"]})
 
     def _por_modelo(self, texto, h):
         """Devuelve los tramos que el modelo ve como lugares."""

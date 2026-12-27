@@ -50,7 +50,7 @@ async function copiar(t) {
 }
 
 /* ---------- diálogos ---------- */
-function dialogo(titulo, cuerpo, { aceptar = "Aceptar", cancelar = "Cancelar", peligro = false, hacer = async () => true } = {}) {
+function dialogo(titulo, cuerpo, { aceptar = "Aceptar", cancelar = "Cancelar", peligro = false, libre = false, hacer = async () => true } = {}) {
   return new Promise((fin) => {
     const err = h("p", { class: "nota err", role: "alert", hidden: true });
     let valor;
@@ -60,9 +60,9 @@ function dialogo(titulo, cuerpo, { aceptar = "Aceptar", cancelar = "Cancelar", p
       try { valor = await hacer(new FormData(f), d); d.returnValue = "si"; d.close("si"); } catch (e) { err.textContent = e.message; err.hidden = false; ok.disabled = false; }
     } }, h("h2", { id: "dt" }, titulo), cuerpo, err, h("div", { class: "acc" }, cancelar && btn(cancelar, () => d.close("no")), ok));
     const d = h("dialog", { "aria-labelledby": "dt" }, f);
-    d.addEventListener("cancel", (e) => { if (!cancelar) e.preventDefault(); });
+    d.addEventListener("cancel", (e) => { if (!cancelar && !libre) e.preventDefault(); });
     d.addEventListener("close", () => {
-      if (!cancelar && d.returnValue !== "si") return d.showModal(); // la clave de recuperación no se puede perder con Escape
+      if (!cancelar && !libre && d.returnValue !== "si") return d.showModal(); // la clave de recuperación no se puede perder con Escape
       for (const x of ["#aviso", "#alerta"]) if (d.contains($(x))) document.body.append($(x));
       d.remove(); if (E.pendiente && !$("dialog")) { E.pendiente = false; if (["carpetas", "ia"].includes(E.vista)) ir(E.vista, false); }
       fin(d.returnValue === "si" ? (valor ?? true) : null);
@@ -396,19 +396,24 @@ function elegido(v) {
   return t.replace(/\s+/g, " ").replace(/^[^\p{L}\p{N}+]+|[^\p{L}\p{N}]+$/gu, "");
 }
 const abrirBuscador = () => { const b = E.buscador; if (!b?.nodo.isConnected || $("dialog")) return; b.nodo.hidden = false; b.campo.focus(); b.campo.select(); };
+const varios = () => E.trabajo.docs.filter((d) => !d.error).length > 1, enTodos = () => varios() ? "Ocultar en todos los documentos" : "Ocultar siempre";
+async function anotar(orden, datos) {
+  const r = await api(orden, datos); E.ini.mi_lista = r.mi_lista; await cambiado();
+  avisar(datos.solo ? "Oculto solo en este documento" : datos.activo === false ? "Visible en todos los sitios donde aparece" : (varios() ? "Oculto en todos los documentos" : "Oculto en todo el documento") + (r.recordado ? ". Guardado en «Mi lista» para los próximos." : ""));
+}
 const quitarGlobo = () => $("#globo")?.remove();
 function editable(v, d) {
   v.hoja.addEventListener("mousemove", (e) => { if (!e.buttons) v.hoja.style.cursor = marcaEn(e) ? "pointer" : ""; });
   v.hoja.addEventListener("scroll", quitarGlobo);
   v.hoja.addEventListener("click", con(async (e) => {
     if (elegido(v)) return; const m = marcaEn(e); if (!m?.clave) return;
-    const activo = m.clase !== "dato"; await api("cambiar_dato", { clave: m.clave, activo }); await cambiado();
-    avisar(activo ? "Oculto en todos los sitios donde aparece" : "Visible en todos los sitios donde aparece");
+    await anotar("cambiar_dato", { clave: m.clave, activo: m.clase !== "dato" });
   }));
   v.hoja.addEventListener("pointerup", () => setTimeout(() => {
     quitarGlobo(); const t = elegido(v); if (t.length < 2) return;
     const r = getSelection().getRangeAt(0).getBoundingClientRect(), b = v.hoja.getBoundingClientRect();
-    const g = h("div", { id: "globo", class: "card" }, h("button", { type: "button", class: "btn pri", onpointerdown: (e) => e.preventDefault(), onclick: con(async () => { quitarGlobo(); getSelection().removeAllRanges(); await api("anadir_dato", { doc: d.id, texto: t }); await cambiado(); avisar("Oculto en todos los sitios donde aparece"); }) }, `Ocultar «${t.length > 40 ? t.slice(0, 38) + "…" : t}»`));
+    const g = h("div", { id: "globo", class: "card" }, h("p", { class: "pq rompe" }, `«${t.length > 40 ? t.slice(0, 38) + "…" : t}»`),
+      [false, true].map((solo) => h("button", { type: "button", class: solo ? "btn" : "btn pri", onpointerdown: (e) => e.preventDefault(), onclick: con(async () => { quitarGlobo(); getSelection().removeAllRanges(); await anotar("anadir_dato", { doc: d.id, texto: t, solo }); }) }, solo ? "Solo en este documento" : enTodos())));
     document.body.append(g); const y = r.bottom + 8 + g.offsetHeight > innerHeight ? r.top - g.offsetHeight - 8 : r.bottom + 8;
     g.style.top = Math.max(8, y) + "px"; g.style.left = Math.max(8, Math.min(Math.max(r.left, b.left), innerWidth - g.offsetWidth - 8)) + "px";
   }));
@@ -450,10 +455,10 @@ async function elegirCarpetaCopias() { const x = await api("elegir_destino"); if
 async function pintarDatos() {
   const d = docActual(), xs = await api("datos_doc", { doc: d.id }), s = $("#datos"); if (!s) return;
   const foco = document.activeElement?.dataset?.d, alto = $(".datos", s)?.scrollTop || 0, fijo = !!d.exportado;
-  const lista = h("div", { class: "datos" }, xs.map((x) => h("label", { class: "op" }, h("input", { type: "checkbox", "data-d": x.clave, checked: x.activo, disabled: fijo, onchange: con(async (e) => { await api("cambiar_dato", { clave: x.clave, activo: e.target.checked }); await cambiado(); }) }),
+  const lista = h("div", { class: "datos" }, xs.map((x) => h("label", { class: "op" }, h("input", { type: "checkbox", "data-d": x.clave, checked: x.activo, disabled: fijo, onchange: con(async (e) => { await anotar("cambiar_dato", { clave: x.clave, activo: e.target.checked }); }) }),
     h("span", { class: "rompe" }, h("span", { style: "display:block;font-weight:500" }, x.texto), h("span", { class: "mu pq" }, x.categoria + (x.dudoso ? ". Compruébalo" : "") + (x.otros > 0 ? `. También en ${plural(x.otros, "documento", "documentos")} más` : ""))))));
-  const otro = h("form", { class: "pad col", style: "border-top:1px solid var(--ln);gap:8px;padding:14px 18px", onsubmit: con(async (e) => { e.preventDefault(); const c = $("#otro"); await api("anadir_dato", { doc: d.id, texto: c.value }); c.value = ""; await cambiado(); $("#otro")?.focus(); }) },
-    h("label", { for: "otro", style: "font-weight:600" }, "Ocultar otro texto"), h("div", { style: "display:flex;gap:8px" }, h("input", { id: "otro", class: "fld", required: true, autocomplete: "off", spellcheck: "false" }), h("button", { class: "btn" }, "Ocultar")),
+  const otro = h("form", { class: "pad col", style: "border-top:1px solid var(--ln);gap:8px;padding:14px 18px", onsubmit: con(async (e) => { e.preventDefault(); const c = $("#otro"); await anotar("anadir_dato", { doc: d.id, texto: c.value, solo: e.submitter?.value === "solo" }); $("#otro")?.focus(); }) },
+    h("label", { for: "otro", style: "font-weight:600" }, "Ocultar otro texto"), h("input", { id: "otro", class: "fld", required: true, autocomplete: "off", spellcheck: "false" }), h("div", { class: "dos" }, h("button", { class: "btn", "aria-label": enTodos() }, varios() ? "En todos" : "Siempre"), h("button", { class: "btn", value: "solo", "aria-label": "Solo en este documento" }, "Solo en este")),
     d.imagenes > 0 && h("label", { class: "op", style: "padding:0;border:0" }, h("input", { type: "checkbox", checked: d.quitar_imagenes, onchange: con(async (e) => { await api("marcar", { doc: d.id, campo: "quitar_imagenes", valor: e.target.checked }); await traer(); ir("revision", false); }) }), `Quitar imágenes (${d.imagenes})`));
   s.replaceChildren(h("div", { style: "padding:14px 18px" }, h("h2", {}, "Datos detectados"), h("p", { class: "mu pq", role: "status" }, `Se ocultan ${xs.filter((x) => x.activo).length} de ${xs.length}`)), lista, fijo ? "" : otro);
   lista.scrollTop = alto; if (foco) [...s.querySelectorAll("[data-d]")].find((x) => x.dataset.d === foco)?.focus();
@@ -517,12 +522,16 @@ async function comoUnidad(b) {
   if (await api("como_unidad", { id: b.id })) { await refrescar(true); return avisar("Abriendo Cryptomator. Escribe allí la contraseña."); }
   if (await dialogo("Necesitas Cryptomator", [h("p", {}, "Es gratis y de código abierto. Muestra la carpeta como una unidad más del equipo."), h("p", { class: "mu" }, "Se abrirá su web oficial en tu navegador. Instálalo y vuelve a pulsar este botón.")], { aceptar: "Abrir la web oficial" })) await api("web_cryptomator");
 }
+const enElMovil = () => dialogo("Abrir en el móvil", [h("p", {}, "Tus carpetas seguras se pueden abrir con Cryptomator, una app de otra empresa para Android y iPhone."),
+  h("div", { class: "qr" }, h("img", { src: "qr-cryptomator.svg", width: 176, height: 176, alt: "Código QR de la web oficial de Cryptomator" }), h("p", { class: "pq rompe" }, "Apunta con la cámara. Abre ", h("strong", {}, "cryptomator.org/downloads"))),
+  h("ol", { class: "pasos-movil" }, ["Guarda la carpeta segura en OneDrive u otra nube y espera a que se sincronice.", "En el móvil, instala Cryptomator y elige añadir una carpeta que ya existe.", "Busca tu carpeta en la nube y escribe su misma contraseña.", "Abre el documento y compártelo desde allí."].map((t) => h("li", {}, t))),
+  h("p", { class: "nota" }, "El código solo lleva a esa web. No contiene tu contraseña ni tus documentos. Lo que compartas saldrá sin cifrar."), h("p", { class: "mu pq" }, "Algunas funciones pueden ser de pago. Compruébalo en la tienda.")], { aceptar: "Entendido", cancelar: null, libre: true });
 PINTA.carpetas = () => [cab("Carpetas seguras", "Protegen tus documentos mientras están cerradas. Puedes tener todas las que quieras."),
   E.bovedas.map((b) => h("section", { class: "card", "aria-label": b.nombre }, h("div", { class: "row" }, h("div", { class: "rompe", style: "flex:1 1 280px" }, h("h2", {}, b.nombre), h("p", { class: "mu pq" }, b.ruta)), h("span", { class: "chapa " + (!b.existe ? "er" : b.abierta ? "wa" : "ok") }, !b.existe ? "No se encuentra" : b.abierta ? "Abierta" : "Cerrada")),
     h("div", { class: "row", style: "justify-content:flex-start" }, b.existe && [b.abierta ? [btn("Ver contenido", () => explorar(b.id), "pri"), btn("Cerrar ahora", con(() => cerrarBoveda(b)))] : btn("Abrir…", con(async () => { if (await pedirClave(b)) explorar(b.id); }), "pri")],
       h("details", { class: "mas" }, h("summary", { class: "btn", id: "mas-" + b.id, "aria-label": "Más opciones de " + b.nombre }, "Más opciones"), h("div", { class: "fila" }, b.existe && [btn("Cambiar contraseña…", con(() => cambiarClave(b))), !b.abierta && btn("He olvidado la contraseña…", con(() => recuperarBoveda(b))), btn("Abrir como un disco…", con(() => comoUnidad(b)))],
       btn("Quitar de la lista", con(async () => { if (await dialogo("¿Quitar de la lista?", h("p", {}, "La carpeta y sus archivos no se borran. Podrás volver a añadirla."), { aceptar: "Quitar" })) { await api("boveda_quitar", { id: b.id }); await refrescar(true); } }))))))),
-  h("div", { class: "tarjetas" }, [["Crear una nueva", "Eliges el nombre, el sitio y la contraseña.", "Crear…", crearBoveda], ["Convertir una carpeta", "Se cifra una copia y se comprueba archivo por archivo.", "Convertir…", convertir], ["Añadir una que ya existe", "Por ejemplo, una que creaste en tu otro equipo.", "Añadir…", async () => { if (await api("boveda_anadir")) await refrescar(true); }]].map(([t, d, b, f]) => h("section", { class: "card pad" }, h("div", {}, h("h2", {}, t), h("p", { class: "mu" }, d)), btn(b, con(f)))))];
+  h("div", { class: "tarjetas" }, [["Crear una nueva", "Eliges el nombre, el sitio y la contraseña.", "Crear…", crearBoveda], ["Convertir una carpeta", "Se cifra una copia y se comprueba archivo por archivo.", "Convertir…", convertir], ["Añadir una que ya existe", "Por ejemplo, una que creaste en tu otro equipo.", "Añadir…", async () => { if (await api("boveda_anadir")) await refrescar(true); }], ["Abrir en el móvil", "Para ver o compartir un documento desde el teléfono.", "Ver cómo…", enElMovil]].map(([t, d, b, f]) => h("section", { class: "card pad" }, h("div", {}, h("h2", {}, t), h("p", { class: "mu" }, d)), btn(b, con(f)))))];
 /* Explorador de archivos dentro de una carpeta segura */
 function explorar(id, ruta = "", foco = null) {
   const a = E.explorar?.id === id ? E.explorar : { orden: "nombre", sentido: 1, abiertas: new Set() };
@@ -712,7 +721,7 @@ PINTA.ajustes = () => {
       casilla("cerrar_al_terminar", "Cerrar al guardar las copias", "Cuando no quede ningún documento por guardar"), casilla("cerrar_al_bloquear", "Cerrar al bloquear o suspender el equipo", nunca ? "No se aplica con «Nunca»" : null, nunca)),
     h("section", { class: "card", "aria-label": "General" }, h("div", { class: "row" }, h("h2", {}, "General")), h("div", { class: "row" }, h("div", { style: "flex:1 1 280px" }, h("label", { for: "paisAj" }, "País de los documentos"), h("p", { class: "mu pq" }, "Andorra incluye también los datos españoles.")), elegirPais("paisAj")), h("div", { class: "row" }, h("label", { for: "tema" }, "Apariencia"), tema), casilla("recordar_destino", "Recordar la última ubicación de guardado"), casilla("quitar_imagenes", "Quitar imágenes de las copias", "Logos, firmas, fotos y códigos QR")),
     h("section", { class: "card pad col" }, h("div", {}, h("h2", {}, "Qué se oculta por defecto"), h("p", { class: "mu" }, "Todo se detecta. Aquí eliges qué sale ya marcado para ocultar.")), h("div", { class: "fila", style: "gap:4px 22px" }, E.ini.categorias.map((c) => h("label", { class: "op" }, h("input", { type: "checkbox", checked: c.activa, onchange: (e) => { c.activa = e.target.checked; g({ categorias: Object.fromEntries(E.ini.categorias.map((x) => [x.id, x.activa])) })(); } }), c.nombre)))),
-    h("section", { class: "card pad col" }, h("div", {}, h("label", { for: "milista" }, h("h2", {}, "Mi lista")), h("p", { class: "mu" }, "Palabras que siempre se ocultan, una por línea. Se guarda sola y cifrada.")), lista),
+    h("section", { class: "card pad col" }, h("div", {}, h("label", { for: "milista" }, h("h2", {}, "Mi lista")), h("p", { class: "mu" }, "Palabras que siempre se ocultan, una por línea. Aquí se añade también lo que ocultas a mano al revisar. Borra lo que ya no quieras. Se guarda sola y cifrada.")), lista),
     h("section", { class: "card pad col" }, h("div", {}, h("h2", {}, "Tabla de etiquetas"), h("p", { class: "mu" }, "Une cada etiqueta, como [PERSONA_1], con su dato real. Se guarda cifrada en este equipo.")), h("div", {}, btn("Borrar la tabla…", con(async () => { if (await dialogo("¿Borrar la tabla de etiquetas?", h("p", {}, "No podrás recuperar los datos reales de las copias que ya has hecho."), { aceptar: "Borrar", peligro: true })) { await api("borrar_equivalencias"); avisar("Tabla borrada"); } }), "pel"))),
     h("p", { class: "mu pq" }, "Versión " + E.ini.version)];
 };

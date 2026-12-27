@@ -28,6 +28,7 @@ class Servicio:
         self.seleccion, self.docs, self.valores = None, OrderedDict(), OrderedDict()
         self.progreso = {"estado": "inactivo", "hechos": 0, "total": 0}
         self.version, self._cache, self._ronda = 0, OrderedDict(), 0
+        self._recordadas = set()
 
     def detector(self):
         return Detector(self.region, self.secretos.datos["mi_lista"])
@@ -172,6 +173,7 @@ class Servicio:
             self.version += 1
             self._cache.clear()
             self.valores.clear()
+            self._recordadas = set()
             self.docs = OrderedDict((str(n), {
                 "id": str(n), "rel": d["rel"], "nombre": d["rel"].rsplit("/", 1)[-1], "ext": Path(d["rel"]).suffix, "fuente": d["fuente"],
                 "error": "", "avisos": [], "imagenes": 0, "quitar_imagenes": self.ajustes["quitar_imagenes"], "exportado": ""})
@@ -218,9 +220,16 @@ class Servicio:
         k = clave(texto)
         v = crudo.get(k)
         if v is None:
-            crudo[k] = {"texto": " ".join(texto.split()), "categoria": categoria, "dudoso": dudoso, "origen": origen, "docs": {doc}, "de": de, "fuerte": fuerte, "flojo": flojo}
+            crudo[k] = {"texto": " ".join(texto.split()), "categoria": categoria, "dudoso": dudoso, "origen": origen, "docs": {doc}, "de": de, "fuerte": fuerte, "flojo": flojo,
+                        "lista": origen == "mi_lista", "solo": None}
+        elif origen == "mi_lista":  # conserva su tipo y su etiqueta, pero se oculta siempre
+            v["docs"].add(doc)
+            v["lista"] = True
         else:
             v["docs"].add(doc)
+            if v["origen"] == "mi_lista":
+                v.update(fuerte=fuerte, flojo=flojo, categoria=categoria, dudoso=dudoso, origen=origen, de=de)
+                return
             v["flojo"] = v["flojo"] and flojo
             if prioridad(origen, categoria in menores, fuerte) < prioridad(v["origen"], v["categoria"] in menores, v["fuerte"]):
                 v.update(fuerte=fuerte, categoria=categoria, dudoso=dudoso, origen=origen, de=de)
@@ -244,13 +253,14 @@ class Servicio:
                 etiqueta = etiqueta or self._etiqueta(v["texto"], c)
                 completas.append((partes, etiqueta))
             crudo[k]["etiqueta"] = etiqueta or self._etiqueta(v["texto"], c)
-            crudo[k]["activo"] = activas.get(c, True) and not v["flojo"]
+            crudo[k]["activo"] = v["lista"] or activas.get(c, True) and not v["flojo"]
+            crudo[k]["de_serie"] = crudo[k]["activo"]
         for k, v in crudo.items():
             self.valores[k] = v
 
     def _etiqueta(self, texto, categoria):
         base = self.region.categorias[categoria]["etiqueta"] if categoria in self.region.categorias else "OCULTO"
-        return self.secretos.etiqueta(texto, categoria, base)
+        return self.secretos.etiqueta(texto, "mi_lista" if categoria == "manual" else categoria, base)
 
     # ---------- revisión ----------
     def _doc(self, i):
@@ -258,16 +268,21 @@ class Servicio:
             raise ErrorTrabajo("Ese documento ya no está en el trabajo.")
         return self.docs[i]
 
-    def sustituidor(self):
-        return Sustituidor([(v["texto"], v["etiqueta"]) for v in self.valores.values() if v["activo"]], self._intactos())
+    @staticmethod
+    def _oculto(v, i):
+        return v["activo"] and (v["solo"] is None or i in v["solo"])
 
-    def _intactos(self):
+    def sustituidor(self, i):
+        """Lo que se oculta en un documento."""
+        return Sustituidor([(v["texto"], v["etiqueta"]) for v in self.valores.values() if self._oculto(v, i)], self._intactos(i))
+
+    def _intactos(self, i):
         """Instituciones que se dejan como están, salvo que lleven dentro el nombre completo de una persona del trabajo."""
-        personas = Sustituidor([(v["texto"], "") for v in self.valores.values() if v["activo"] and (v.get("fuerte") or v["origen"] == "mi_lista")])
-        return [v["texto"] for v in self.valores.values() if v["categoria"] == "institucion" and not v["activo"] and not personas.buscar(v["texto"])]
+        personas = Sustituidor([(v["texto"], "") for v in self.valores.values() if self._oculto(v, i) and (v.get("fuerte") or v["lista"])])
+        return [v["texto"] for v in self.valores.values() if v["categoria"] == "institucion" and not self._oculto(v, i) and not personas.buscar(v["texto"])]
 
     def _resultado(self, d):
-        return self._original(d["fuente"]).anonimizar(self.sustituidor(), d["quitar_imagenes"])
+        return self._original(d["fuente"]).anonimizar(self.sustituidor(d["id"]), d["quitar_imagenes"])
 
     def trabajo(self):
         with self.cerrojo:
@@ -278,7 +293,7 @@ class Servicio:
     def datos_doc(self, i):
         self._doc(i)
         with self.cerrojo:
-            sal = [{"clave": k, "texto": v["texto"], "categoria": self._nombre_cat(v["categoria"]), "dudoso": v["dudoso"], "activo": v["activo"],
+            sal = [{"clave": k, "texto": v["texto"], "categoria": self._nombre_cat(v["categoria"]), "dudoso": v["dudoso"], "activo": self._oculto(v, i),
                     "etiqueta": v["etiqueta"], "otros": len(v["docs"]) - 1} for k, v in self.valores.items() if i in v["docs"]]
         return sorted(sal, key=lambda x: (not x["dudoso"], x["categoria"]))
 
@@ -287,26 +302,59 @@ class Servicio:
 
     def cambiar_dato(self, k, activo):
         with self.cerrojo:
-            self.valores[k]["activo"] = bool(activo)
+            v = self.valores[k]
+            v.update(activo=bool(activo), solo=None)
             self._cambio()
+            if not activo:
+                return self._olvidar(k)
+            return not v["de_serie"] and self._recordar(k, v["texto"])
 
-    def anadir_dato(self, i, texto):
+    def _recordar(self, k, texto):
+        """Lo que se oculta a mano pasa a «Mi lista» y vale para los próximos análisis."""
+        lista = self.secretos.datos["mi_lista"]
+        if len(texto) < 3:
+            return False  # dos letras taparían medio documento
+        if k not in map(clave, lista):
+            lista.append(texto)
+            self._recordadas.add(k)
+            self.secretos.guardar()
+        return True
+
+    def _olvidar(self, k):
+        """Al deshacer se olvida lo recordado en esta revisión, nunca lo que ya estaba en «Mi lista»."""
+        if k in self._recordadas:
+            self._recordadas.discard(k)
+            self.secretos.datos["mi_lista"] = [x for x in self.secretos.datos["mi_lista"] if clave(x) != k]
+            self.secretos.guardar()
+        return False
+
+    def anadir_dato(self, i, texto, solo=False):
+        """Oculta un texto en todos los documentos y lo recuerda, o solo en este."""
+        self._doc(i)
         texto = " ".join(texto.split())
         if len(texto) < 2:
             raise ErrorTrabajo("Escribe al menos dos caracteres.")
         with self.cerrojo:
             k = clave(texto)
             if k in self.valores:
-                self.valores[k]["docs"].add(i)
-                self.valores[k]["activo"] = True
+                v = self.valores[k]
+                v["docs"].add(i)
+                if not solo:
+                    v.update(activo=True, solo=None)
+                elif not v["activo"]:
+                    v.update(activo=True, solo={i})
+                elif v["solo"] is not None:
+                    v["solo"].add(i)
             else:
                 prueba = Sustituidor([(texto, "")])
                 sale = lambda j: any(prueba.buscar(t) for t in self._abrir({"tipo": "trabajo", "doc": j, "lado": "original"}).unidades())
                 if not sale(i):
                     raise ErrorTrabajo("Ese texto no aparece en este documento como palabra completa.")
-                self.valores[k] = {"texto": texto, "categoria": "manual", "dudoso": False, "origen": "mi_lista", "activo": True,
+                self.valores[k] = {"texto": texto, "categoria": "manual", "dudoso": False, "origen": "mi_lista", "activo": True, "de_serie": False,
+                                   "lista": True, "solo": {i} if solo else None,
                                    "docs": {i} | {j for j, d in self.docs.items() if j != i and not d["error"] and sale(j)}, "etiqueta": self._etiqueta(texto, "manual"), "de": None}
             self._cambio()
+            return not solo and self._recordar(k, texto)
 
     def marcar(self, i, campo, valor):
         with self.cerrojo:
@@ -319,7 +367,7 @@ class Servicio:
         """Texto del resultado en orden de lectura, con cada etiqueta en su sitio."""
         # Una vez guardada, vale la copia: la carpeta segura puede estar ya cerrada
         doc = self._abrir({"tipo": "trabajo", "doc": i, "lado": "resultado" if self._doc(i)["exportado"] else "original"})
-        s = self.sustituidor()
+        s = self.sustituidor(i)
         self.secretos.guardar()  # el texto sale de la app: sus etiquetas no se pueden volver a repartir
         # Primero se une todo: un dato puede estar partido en dos líneas
         with self.cerrojo:
@@ -341,12 +389,12 @@ class Servicio:
             raise ErrorTrabajo("El destino está dentro de una carpeta segura. Elige una carpeta normal.")
         hechos, fallos = [], []
         with self.cerrojo:
-            sust = self.sustituidor()
             self.secretos.guardar()  # antes de escribir, para poder recuperar siempre
             for d in self.docs.values():
                 if d["exportado"] or d["error"]:
                     continue
                 try:
+                    sust = self.sustituidor(d["id"])
                     datos = self._resultado(d)
                     if abrir(datos, d["ext"]).restos(sust):
                         raise ErrorTrabajo("Han quedado datos sin quitar. No se ha guardado la copia.")
@@ -420,10 +468,10 @@ class Servicio:
     def _marcas_trabajo(self, f, d):
         with self.cerrojo:
             if f["lado"] == "original":
-                ocultos = Sustituidor([(v["texto"], k) for k, v in self.valores.items() if v["activo"]], self._intactos()).buscar
+                ocultos = Sustituidor([(v["texto"], k) for k, v in self.valores.items() if self._oculto(v, f["doc"])], self._intactos(f["doc"])).buscar
             else:
                 ocultos = lambda t: [(m.start(), m.end(), None) for m in self._re_etiquetas().finditer(t)]
-            sugeridos = Sustituidor([(v["texto"], k) for k, v in self.valores.items() if not v["activo"]])
+            sugeridos = Sustituidor([(v["texto"], k) for k, v in self.valores.items() if not self._oculto(v, f["doc"])])
             sal = []
             for i, t in d.textos():
                 hechos = ocultos(t)
