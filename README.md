@@ -29,11 +29,13 @@ La app no está firmada, así que el sistema te avisará la primera vez. Descár
 2. Ábrelo. Si sale «Windows protegió su PC», pulsa **Más información** y después **Ejecutar de todas formas**.
 3. Sigue los pasos. No hace falta ser administrador.
 
-### Mac con chip Apple (M1 o posterior)
+### Mac con chip Apple (M1 o posterior) y macOS 14 o posterior
+Míralo en el **menú Apple > Acerca de este Mac**.
+
 1. Entra en [Descargas](https://github.com/Rafailla/anonimizador/releases/latest) y baja el archivo que termina en `.dmg`.
 2. Ábrelo y arrastra preservatIAs a **Aplicaciones**.
 3. Abre la app. El sistema la bloqueará la primera vez.
-4. Ve a **Ajustes del Sistema > Privacidad y seguridad** y pulsa **Abrir igualmente**.
+4. Ve a **Ajustes del Sistema > Privacidad y seguridad** y pulsa **Abrir igualmente**. Solo hace falta la primera vez con cada versión.
 
 La versión de Mac todavía no se ha probado en equipos reales. No hay instalador para Mac con procesador Intel.
 
