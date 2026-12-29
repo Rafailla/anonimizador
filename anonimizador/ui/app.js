@@ -597,11 +597,21 @@ const dentro = (r, n) => (r ? r + "/" : "") + n;
 const nat = (p, q) => p.localeCompare(q, "es", { numeric: true, sensitivity: "base" });
 const anadidos = (X, n) => { if (X?.tipo === "boveda") X.nota = n > 0; avisar(plural(n, "archivo añadido", "archivos añadidos")); };
 
-/* Copiar y pegar. Solo se mueve dentro de una misma carpeta segura; entre las demás siempre se copia */
+const PAPELERA_NUBE = "Vacíala cuando compruebes que todo está bien. Si el original estaba en OneDrive u otra nube, vacía también esa papelera.";
+/* Al llevar algo a una carpeta segura se pregunta: mover deja el original en la papelera, sin cifrar */
+function moverOCopiar(o, b) {
+  const disco = o.tipo === "disco", n = plural(o.rutas.length, "elemento", "elementos");
+  const op = (v, t, d) => h("label", { class: "op alta" }, h("input", { type: "radio", name: "modo", value: v, checked: v === "mover" }), h("span", {}, h("strong", {}, t), h("span", { class: "mu pq", style: "display:block" }, d)));
+  const notas = disco && h("p", { class: "nota" }, "En la papelera, el original sigue sin cifrar. " + PAPELERA_NUBE);
+  if (o.cortar) return notas ? dialogo(`¿Mover ${n} a «${b.nombre}»?`, [h("p", {}, "Se cifra una copia y se comprueba. Después, el original va a la papelera."), notas], { aceptar: "Mover", hacer: async () => "mover" }) : "mover";
+  return dialogo(`¿Mover o copiar ${n} a «${b.nombre}»?`, [h("fieldset", { class: "col", style: "border:0;padding:0;margin:0" }, h("legend", { class: "oculto" }, "Qué hacer"), op("mover", "Mover", disco ? "El original va a la papelera cuando la copia cifrada está comprobada." : "Se quita de la otra carpeta segura cuando la copia está comprobada."), op("copiar", "Copiar", disco ? "El original se queda donde está, sin cifrar." : "Queda en las dos carpetas seguras.")), notas], { aceptar: "Continuar", hacer: async (fd) => fd.get("modo") });
+}
+/* Copiar, mover y pegar. Dentro de un mismo sitio, arrastrar mueve; con Ctrl (o Alt en Mac), copia */
 async function pegarEn(o, s) {
-  if (o.cortar || o.arrastre && o.tipo === "boveda" && s.id === o.id) {
-    if (s.id !== o.id) throw new Error("Cortar solo sirve dentro de la misma carpeta segura. Usa «Copiar».");
-    ocupado("Moviendo…"); const n = await api("boveda_mover", { id: o.id, rutas: o.rutas, destino: s.ruta }); if (o.cortar) E.porta = null;
+  let mueve = o.cortar || o.arrastre && !o.copia && o.tipo === s.tipo && o.id === s.id;
+  if (s.tipo === "boveda" && s.id !== o.id && (o.cortar || o.arrastre && !o.copia)) { const modo = await moverOCopiar(o, E.bovedas.find((b) => b.id === s.id)); if (!modo) return; mueve = modo === "mover"; }
+  if (mueve) {
+    ocupado("Moviendo…"); const n = await api("mover", { origen: { tipo: o.tipo, id: o.id, rutas: o.rutas }, destino: s }); if (o.cortar) E.porta = null;
     avisar(plural(n, "elemento movido", "elementos movidos"));
   } else {
     if (o.tipo === "boveda" && s.tipo === "disco" && !await dialogo("¿Pegar sin cifrar?", h("p", {}, "La copia quedará en una carpeta normal. Cualquier programa podrá leerla, también una IA con acceso a tu equipo."), { aceptar: "Pegar sin cifrar" })) return;
@@ -617,12 +627,12 @@ const pegar = (o, s) => con(async () => { try { await pegarEn(o, s); } catch (e)
 function recibe(el, s) {
   const vale = () => {
     const o = E.arrastra; if (!o || s.tipo === "boveda" && !E.bovedas.find((b) => b.id === s.id)?.abierta) return false;
-    if (o.tipo === "disco") return s.tipo === "boveda";
-    return s.id !== o.id || s.ruta !== o.padre && !o.rutas.some((r) => s.ruta === r || s.ruta.startsWith(r + "/"));
+    return s.id !== o.id || s.ruta !== o.padre && !o.rutas.some((r) => s.ruta === r || s.ruta.startsWith(r + "/") || s.ruta.startsWith(r + "\\"));
   };
-  el.addEventListener("dragover", (e) => { if (vale()) { e.preventDefault(); e.dataTransfer.dropEffect = s.id && s.id === E.arrastra.id ? "move" : "copy"; el.classList.add("encima"); } });
+  const copia = (e) => E.ini.mac ? e.altKey : e.ctrlKey;
+  el.addEventListener("dragover", (e) => { if (vale()) { e.preventDefault(); e.dataTransfer.dropEffect = copia(e) || E.arrastra.tipo === "boveda" && s.tipo === "disco" ? "copy" : "move"; el.classList.add("encima"); } });
   el.addEventListener("dragleave", () => el.classList.remove("encima"));
-  el.addEventListener("drop", (e) => { el.classList.remove("encima"); if (!vale()) return; e.preventDefault(); const o = E.arrastra; E.arrastra = null; pegar(o, s); });
+  el.addEventListener("drop", (e) => { el.classList.remove("encima"); if (!vale()) return; e.preventDefault(); const o = { ...E.arrastra, copia: copia(e) }; E.arrastra = null; pegar(o, s); });
   return el;
 }
 
@@ -700,24 +710,24 @@ PINTA.explorar = async () => {
   const mostrar = con(() => api("mostrar", { ruta: X.sel.size === 1 ? rutas()[0] : ruta }));
   const borrar = con(async () => {
     const s = elegidos(); if (!s.length) return;
-    if (await dialogo(s.length === 1 ? `¿Borrar «${s[0].nombre}»?` : `¿Borrar ${s.length} elementos?`, [s.length > 1 && h("p", { class: "rompe" }, s.slice(0, 8).map((x) => x.nombre).join(", ") + (s.length > 8 ? "…" : "")), h("p", {}, (s.some((x) => x.tipo === "carpeta") ? "Se borra también lo que hay dentro de las carpetas. " : "") + "No va a la papelera y no se puede deshacer.")], { aceptar: "Borrar", peligro: true, hacer: () => api("boveda_borrar", { id, rutas: rutas() }) })) { avisar(plural(s.length, "elemento borrado", "elementos borrados")); await otra(); }
+    if (await dialogo(s.length === 1 ? `¿Borrar «${s[0].nombre}»?` : `¿Borrar ${s.length} elementos?`, [s.length > 1 && h("p", { class: "rompe" }, s.slice(0, 8).map((x) => x.nombre).join(", ") + (s.length > 8 ? "…" : "")), h("p", {}, (s.some((x) => x.tipo === "carpeta") ? "Se borra también lo que hay dentro de las carpetas. " : "") + (enSegura ? "No va a la papelera y no se puede deshacer." : "Va a la papelera. Desde allí lo puedes recuperar."))], { aceptar: enSegura ? "Borrar" : "Enviar a la papelera", peligro: true, hacer: async () => { await (enSegura ? api("boveda_borrar", { id, rutas: rutas() }) : api("borrar", { rutas: rutas() })); return true; } })) { avisar(plural(s.length, "elemento", "elementos") + (enSegura ? (s.length > 1 ? " borrados" : " borrado") : " en la papelera")); await otra(); }
   });
   const todo = () => { X.sel = new Set(xs.map((x) => x.nombre)); marcar(); }, sistema = E.ini.mac ? "Mostrar en el Finder" : "Mostrar en el Explorador";
   const anadir = () => [["Nueva carpeta…", nueva], enSegura && ["Archivos…", importar(false)], enSegura && ["Una carpeta entera…", importar(true)]];
-  const mas = () => { const no = !X.sel.size; return [...(enSegura ? [["Cortar", () => copia(true), "", no], ["Mover a…", moverA, "", no], ["Guardar copia sin cifrar…", extraer, "", no]] : [[sistema, mostrar]]), null, ["Seleccionar todo", todo, "", !xs.length], ["Actualizar", () => ir("explorar", false)]]; };
-  const contexto = () => { const s = elegidos(), uno = s.length === 1; return [uno && (s[0].tipo !== "archivo" || s[0].visible) && ["Abrir", () => abrir(s[0])], puede() && ["Anonimizar", anon], null, enSegura && ["Cortar", () => copia(true)], ["Copiar", () => copia(false)], null, ...(enSegura ? [uno && ["Renombrar…", renombrar], ["Mover a…", moverA], ["Guardar copia sin cifrar…", extraer], null, ["Borrar…", borrar, "pel"]] : [[sistema, mostrar]])]; };
+  const mas = () => { const no = !X.sel.size; return [...(enSegura ? [["Mover a…", moverA, "", no], ["Guardar copia sin cifrar…", extraer, "", no]] : [[sistema, mostrar]]), null, ["Seleccionar todo", todo, "", !xs.length], ["Actualizar", () => ir("explorar", false)]]; };
+  const contexto = () => { const s = elegidos(), uno = s.length === 1; return [uno && (s[0].tipo !== "archivo" || s[0].visible) && ["Abrir", () => abrir(s[0])], puede() && ["Anonimizar", anon], null, ["Cortar", () => copia(true)], ["Copiar", () => copia(false)], null, ...(enSegura ? [uno && ["Renombrar…", renombrar], ["Mover a…", moverA], ["Guardar copia sin cifrar…", extraer], null, ["Borrar…", borrar, "pel"]] : [[sistema, mostrar], null, ["Borrar…", borrar, "pel"]])]; };
 
   // ----- barra: los mismos botones siempre en el mismo sitio; los que no tocan se apagan -----
-  const B = { anon: btn("Anonimizar", anon, "pri", { "data-k": "anon" }), copiar: btn("Copiar", () => copia(false)), pegar: btn("Pegar", pega), nombre: enSegura && btn("Renombrar…", renombrar), borrar: enSegura && btn("Borrar…", borrar) };
-  const barra = h("div", { class: "fila barra", role: "group", "aria-label": "Acciones" }, !L.copias && B.anon, desplegable("Añadir", anadir), h("span", { class: "sep" }), B.copiar, B.pegar, B.nombre, B.borrar, desplegable("Más", mas));
+  const B = { anon: btn("Anonimizar", anon, "pri", { "data-k": "anon" }), cortar: btn("Cortar", () => copia(true)), copiar: btn("Copiar", () => copia(false)), pegar: btn("Pegar", pega), nombre: enSegura && btn("Renombrar…", renombrar), borrar: btn("Borrar…", borrar) };
+  const barra = h("div", { class: "fila barra", role: "group", "aria-label": "Acciones" }, !L.copias && B.anon, desplegable("Añadir", anadir), h("span", { class: "sep" }), B.cortar, B.copiar, B.pegar, B.nombre, B.borrar, desplegable("Más", mas));
 
   // ----- selección -----
   const filas = new Map(), pie = h("p", { class: "mu pq pie", role: "status" }), todos = h("input", { type: "checkbox", "aria-label": "Seleccionar todo", onchange: () => { X.sel = new Set(todos.checked ? xs.map((x) => x.nombre) : []); marcar(); } });
   const marcar = () => {
     const n = X.sel.size;
-    filas.forEach((f, m) => { const s = X.sel.has(m); f.classList.toggle("sel", s); f.querySelector("input").checked = s; });
+    filas.forEach((f, m) => { const s = X.sel.has(m); f.classList.toggle("sel", s); f.classList.toggle("cortada", !!E.porta?.cortar && E.porta.tipo === X.tipo && E.porta.id === id && E.porta.rutas.includes(de(m).ruta)); f.querySelector("input").checked = s; });
     todos.checked = xs.length > 0 && n === xs.length; todos.indeterminate = n > 0 && !todos.checked;
-    B.anon.textContent = n ? "Anonimizar" : "Anonimizar todo"; B.anon.disabled = !puede(); B.copiar.disabled = !n; B.pegar.disabled = !E.porta; if (enSegura) { B.nombre.disabled = n !== 1; B.borrar.disabled = !n; }
+    B.anon.textContent = n ? "Anonimizar" : "Anonimizar todo"; B.anon.disabled = !puede(); B.cortar.disabled = B.copiar.disabled = B.borrar.disabled = !n; B.pegar.disabled = !E.porta; if (enSegura) B.nombre.disabled = n !== 1;
     pie.textContent = plural(xs.length, "elemento", "elementos") + (L.cortada ? " (hay más, no caben todos)" : "") + (n ? `, ${plural(n, "seleccionado", "seleccionados")}` : "");
   };
   const elegir = (n, e) => {
@@ -739,15 +749,16 @@ PINTA.explorar = async () => {
     const act = document.activeElement, f = [...filas].find(([, f]) => f.contains(act))?.[0], ns = [...filas.keys()], libre = f || act === document.body || act.tagName === "H1", cmd = e.ctrlKey || e.metaKey, t = e.key.toLowerCase();
     const usar = () => { if (!X.sel.size && f) { X.sel = new Set([f]); marcar(); } return X.sel.size; };
     if (e.altKey && ["ArrowLeft", "ArrowRight"].includes(e.key)) porHistoria(e.key === "ArrowLeft" ? -1 : 1);
-    else if ((e.key === "Backspace" || e.altKey && e.key === "ArrowUp") && padre) irA(sitio(padre.ruta), partes.at(-1).nombre);
+    else if ((e.key === "Backspace" && !cmd || e.altKey && e.key === "ArrowUp") && padre) irA(sitio(padre.ruta), partes.at(-1).nombre);
     else if (e.key === "F5") ir("explorar", false);
     else if (cerrada || falla) return;
     else if (e.key === "Escape" && X.sel.size) { X.sel.clear(); marcar(); }
+    else if (e.key === "Escape" && E.porta?.cortar) { E.porta = null; marcar(); avisar("Ya no se va a mover nada"); }
     else if (cmd && t === "v" && E.porta) pega();
     else if (cmd && t === "c" && !String(getSelection()) && usar()) copia(false);
-    else if (cmd && t === "x" && enSegura && usar()) copia(true);
+    else if (cmd && t === "x" && !String(getSelection()) && usar()) copia(true);
     else if (cmd && t === "a" && ns.length) todo();
-    else if (enSegura && e.key === "Delete" && libre && usar()) borrar(); else if (enSegura && e.key === "F2" && usar() === 1) renombrar();
+    else if ((e.key === "Delete" || E.ini.mac && e.metaKey && e.key === "Backspace") && libre && usar()) borrar(); else if (enSegura && e.key === "F2" && usar() === 1) renombrar();
     else if (["ArrowDown", "ArrowUp"].includes(e.key) && ns.length && libre) { const n = ns[f ? Math.max(0, Math.min(ns.length - 1, ns.indexOf(f) + (e.key === "ArrowDown" ? 1 : -1))) : 0]; if (e.shiftKey) { X.ancla ||= f; elegir(n, e); } filas.get(n).querySelector(".nombre").focus(); }
     else return;
     e.preventDefault();

@@ -192,6 +192,14 @@ class Api:
     def m_pegar(self, origen, destino):
         return explorador.pegar(origen, destino, self._bovedas)
 
+    def m_mover(self, origen, destino):
+        self._servicio.comprobar_libre(origen.get("id"), origen["rutas"])
+        return explorador.mover(origen, destino, self._bovedas)
+
+    def m_borrar(self, rutas):
+        self._servicio.comprobar_libre(None, rutas)
+        return explorador.borrar(rutas, self._bovedas)
+
     def m_elegir_rutas(self, rutas):
         return self._elegido(rutas)
 

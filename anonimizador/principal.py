@@ -88,6 +88,9 @@ def autoprueba():
     assert (UI / "index.html").exists() and (UI / "app.js").exists()
     assert sys.platform != "win32" or icono(), "falta el icono"
     import webview  # noqa: F401
+
+    from . import papelera
+    assert papelera.comprobar(), "no se puede usar la papelera"
     if sys.platform in ("win32", "darwin"):
         import keyring
         assert keyring.get_keyring().priority > 0, "no hay almacén de contraseñas"

@@ -251,50 +251,51 @@ class GestorBovedas:
         nombre = _nombre_valido(nombre)
         padre, _, actual = ruta.rpartition("/")
         if nombre != actual:
-            self._trasladar(self.boveda(i), ruta, f"{padre}/{nombre}".strip("/"))
+            self._trasladar(self.boveda(i), ruta, self.boveda(i), f"{padre}/{nombre}".strip("/"))
         return nombre
 
-    def mover(self, i, rutas, destino):
-        b = self.boveda(i)
+    def mover(self, i, rutas, destino, j=None):
+        """j: otra carpeta segura de destino. Sin ella, dentro de la misma."""
+        a, b = self.boveda(i), self.boveda(j or i)
         pares = [(r, f"{destino}/{r.rsplit('/', 1)[-1]}".strip("/")) for r in rutas]
         for r, d in pares:  # se comprueba todo antes de mover nada
-            self._comprobar_traslado(b, r, d)
+            self._comprobar_traslado(a, r, b, d)
         for r, d in pares:
-            self._trasladar(b, r, d)
+            self._trasladar(a, r, b, d)
         return len(pares)
 
     @staticmethod
-    def _comprobar_traslado(b, origen, destino):
-        if not origen or not b.existe(origen):
+    def _comprobar_traslado(a, origen, b, destino):
+        if not origen or not a.existe(origen):
             raise ErrorBoveda("No encuentro ese elemento. Vuelve a abrir la carpeta.")
-        if f"{destino}/".startswith(f"{origen}/"):
+        if a is b and f"{destino}/".startswith(f"{origen}/"):
             raise ErrorBoveda("Una carpeta no se puede mover dentro de sí misma.")
         if b.existe(destino):
             raise ErrorBoveda(f"Ya existe «{destino.rsplit('/', 1)[-1]}» en esa carpeta. No se ha movido nada.")
 
-    def _trasladar(self, b, origen, destino):
+    def _trasladar(self, a, origen, b, destino):
         """Copia, comprueba y solo entonces borra. Si algo falla, el original sigue en su sitio."""
-        self._comprobar_traslado(b, origen, destino)
+        self._comprobar_traslado(a, origen, b, destino)
         padre, _, nombre = origen.rpartition("/")
-        es_carpeta = any(n == nombre and t == "carpeta" for n, t, _ in b.listar(padre))
+        es_carpeta = any(n == nombre and t == "carpeta" for n, t, _ in a.listar(padre))
         try:
             if es_carpeta:
-                self._copiar_carpeta(b, origen, destino)
+                self._copiar_carpeta(a, origen, b, destino)
             else:
-                _copiar(b, origen, destino)
+                _copiar(a, origen, b, destino)
         except Exception:
             if b.existe(destino):
                 b.borrar(destino)
             raise
-        b.borrar(origen)
+        a.borrar(origen)
 
-    def _copiar_carpeta(self, b, origen, destino):
-        hijos = b.listar(origen)
-        if len({n for n, _, _ in hijos}) != sum(p.name != "dirid.c9r" for p in b._dir(b._id_de(origen)).iterdir()):
+    def _copiar_carpeta(self, a, origen, b, destino):
+        hijos = a.listar(origen)
+        if len({n for n, _, _ in hijos}) != sum(p.name != "dirid.c9r" for p in a._dir(a._id_de(origen)).iterdir()):
             raise ErrorBoveda("Dentro hay copias repetidas por la nube, o archivos sin sincronizar. No se ha movido nada.")
         b.crear_carpeta(destino)
         for nombre, tipo, _ in hijos:
-            (self._copiar_carpeta if tipo == "carpeta" else _copiar)(b, f"{origen}/{nombre}", f"{destino}/{nombre}")
+            (self._copiar_carpeta if tipo == "carpeta" else _copiar)(a, f"{origen}/{nombre}", b, f"{destino}/{nombre}")
 
     # ---------- convertir una carpeta normal ----------
     def convertir(self, origen, clave):
@@ -376,8 +377,8 @@ def _nombre_valido(nombre):
     return nombre
 
 
-def _copiar(b, origen, destino):
-    datos = b.leer(origen)
+def _copiar(a, origen, b, destino):
+    datos = a.leer(origen)
     b.escribir(destino, datos)
     if _huella(b.leer(destino)) != _huella(datos):
         raise ErrorBoveda("No se ha podido comprobar la copia. El original sigue en su sitio.")

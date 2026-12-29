@@ -1,6 +1,8 @@
-"""Moverse por las carpetas normales del equipo y copiar entre ellas y las seguras.
+"""Moverse por las carpetas normales del equipo, y copiar y mover entre ellas y las seguras.
 
-Aquí solo se lee y se copia. En las carpetas normales la app no mueve, no renombra y no borra nada."""
+En las carpetas normales nada se borra para siempre: lo que se quita va a la papelera, y al mover,
+solo después de comprobar la copia."""
+import errno
 import os
 import shutil
 import stat
@@ -8,6 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from . import papelera
+from .almacen import carpeta_datos
 from .boveda import ErrorBoveda, es_boveda
 from .bovedas import _libre, _nombre_valido, larga, ruta_libre
 from .formatos import EXTENSIONES
@@ -177,6 +181,127 @@ def _entre_seguras(a, rutas, b, destino):
     for r in rutas:
         n += copiar(r, _libre(b, f"{destino}/{r.rsplit('/', 1)[-1]}".strip("/")))
     return n
+
+
+# ---------- mover y borrar ----------
+def _del_sistema():
+    if sys.platform == "win32":
+        r = [os.environ.get(x) for x in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData")]
+    else:
+        r = ["/System", "/Library", "/Applications", "/usr", "/bin", "/sbin", "/etc", "/private/etc", "/opt"]
+    if getattr(sys, "frozen", False):
+        r.append(Path(sys.executable).parent)
+    return [Path(x).resolve() for x in [*r, carpeta_datos()] if x]
+
+
+def _enlace(p):
+    return p.is_symlink() or p.is_junction()
+
+
+def _quitable(ruta, gestor):
+    """Comprueba que un elemento se puede quitar de su sitio sin romper el sistema, una carpeta segura o sus copias."""
+    p = Path(ruta)
+    if not p.is_absolute() or not p.exists():
+        raise ErrorBoveda(f"No encuentro «{p.name}». Puede que se haya movido o borrado.")
+    if _enlace(p):
+        raise ErrorBoveda(f"«{p.name}» es un enlace a otro sitio. Cámbialo desde tu sistema.")
+    real = p.resolve()
+    if _dentro_de_segura(real):
+        raise ErrorBoveda("Una carpeta segura no se puede mover ni borrar desde aquí. Hazlo desde tu sistema.")
+    # ni estas carpetas ni ninguna que las contenga
+    fijas = [Path.home(), *(_conocida(k, i) for k, _, i in CARPETAS), os.environ.get("OneDrive")]
+    if real.parent == real or any(real == s or s in real.parents for s in _del_sistema()) or any(
+            f == real or real in f.parents for f in [Path(x).resolve() for x in fijas if x] + _del_sistema()):
+        raise ErrorBoveda(f"«{p.name or p}» es una carpeta importante del equipo. No se puede mover ni borrar.")
+    for b in gestor.ajustes["bovedas"]:
+        for x, que in ((b["ruta"], "una carpeta segura"), (b.get("copias"), "la carpeta de copias de una carpeta segura")):
+            if x and ((x := Path(x).resolve()) == real or real in x.parents):
+                raise ErrorBoveda(f"«{p.name}» es o contiene {que} de tu lista. No se puede mover ni borrar desde aquí.")
+    return p
+
+
+def _contenido(p, enlaces=True):
+    """Tamaño y fecha de cada archivo de dentro. Falla si algo no se puede leer o es una carpeta segura."""
+    if p.is_file():
+        s = larga(p).stat()
+        return {"": (s.st_size, s.st_mtime_ns)}
+    r, faltan = {}, [p]
+    while faltan:
+        d = faltan.pop()
+        if es_boveda(d):
+            raise ErrorBoveda(f"Dentro de «{p.name}» hay una carpeta segura. No se puede mover ni borrar desde aquí.")
+        with os.scandir(larga(d)) as it:
+            for e in it:
+                x = d / e.name
+                if e.is_symlink() or e.is_junction():
+                    if not enlaces:
+                        raise ErrorBoveda(f"Dentro de «{p.name}» hay enlaces a otros sitios, que no se pueden copiar. Muévela desde tu sistema.")
+                elif e.is_dir():
+                    faltan.append(x)
+                    r[f"{x.relative_to(p)}{os.sep}"] = None
+                else:
+                    s = e.stat()
+                    r[str(x.relative_to(p))] = (s.st_size, s.st_mtime_ns)
+    return r
+
+
+def _archivos_de(c):
+    return sum(x is not None for x in c.values())
+
+
+def borrar(rutas, gestor):
+    """A la papelera del sistema. Si no se puede, no se borra."""
+    ps = [_quitable(r, gestor) for r in rutas]
+    for p in ps:
+        _contenido(p)
+    for p in ps:
+        papelera.enviar(p)
+    return len(ps)
+
+
+def mover(origen, destino, gestor):
+    """Todo se comprueba antes de empezar. El original no se quita hasta que su copia está comprobada."""
+    de, a, rutas = origen["tipo"], destino["tipo"], origen["rutas"]
+    if de == "boveda":
+        if a == "disco":
+            raise ErrorBoveda("De una carpeta segura a una normal solo se puede copiar. Así no pierdes el original cifrado. Usa «Copiar».")
+        return gestor.mover(origen["id"], rutas, destino["ruta"], destino["id"])
+    ps = [_quitable(r, gestor) for r in rutas]
+    if a == "boveda":
+        b = gestor.boveda(destino["id"])
+        ocupado = lambda n: b.existe(f"{destino['ruta']}/{n}".strip("/"))
+    else:
+        sitio = _normal(destino["ruta"])
+        gestor.comprobar_copias(sitio, rutas)
+        ocupado = lambda n: (sitio / n).exists()
+        if any(p.resolve() == sitio.resolve() or p.resolve() in sitio.resolve().parents for p in ps):
+            raise ErrorBoveda("Una carpeta no se puede mover dentro de sí misma.")
+    for p in ps:
+        if ocupado(p.name):
+            raise ErrorBoveda(f"Ya existe «{p.name}» en esa carpeta. No se ha movido nada.")
+        _contenido(p)
+    for p in ps:
+        if a == "boveda" or not _cambiar_de_sitio(p, sitio / p.name):
+            antes = _contenido(p, enlaces=False)
+            n = gestor.importar(destino["id"], [str(p)], destino["ruta"]) if a == "boveda" else _copiar_disco(p, sitio)
+            if n != _archivos_de(antes) or _contenido(p, enlaces=False) != antes:
+                raise ErrorBoveda(f"«{p.name}» ha cambiado mientras se copiaba. El original sigue en su sitio. Revisa la copia.")
+            try:
+                papelera.enviar(p)
+            except ErrorBoveda as e:
+                raise ErrorBoveda(f"La copia está hecha y comprobada, pero el original sigue en su sitio: {e}") from None
+    return len(ps)
+
+
+def _cambiar_de_sitio(p, destino):
+    """En el mismo disco basta con cambiarlo de carpeta. Si es otro disco, devuelve False."""
+    try:
+        os.rename(larga(p), larga(destino))
+        return True
+    except OSError as e:
+        if e.errno == errno.EXDEV or getattr(e, "winerror", 0) == 17:
+            return False
+        raise
 
 
 def mostrar(p):

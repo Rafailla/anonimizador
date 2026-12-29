@@ -42,10 +42,13 @@ class Servicio:
         return {"mi_lista": "Mi lista", "manual": "Añadido por ti"}.get(c) or self.region.categorias.get(c, {}).get("nombre", "Otro")
 
     def comprobar_libre(self, i, rutas):
-        """Un documento de la revisión sin guardar no se puede mover ni borrar."""
+        """Un documento de la revisión sin guardar no se puede mover ni borrar. Sin id, son rutas de carpetas normales."""
+        def toca(f):
+            if i is None:
+                return f["tipo"] == "disco" and any(Path(r) in (Path(f["ruta"]), *Path(f["ruta"]).parents) for r in rutas)
+            return f.get("id") == i and any(f"{f['ruta']}/".startswith(f"{r}/") for r in rutas)
         for d in self.docs.values():
-            f = d["fuente"]
-            if not d["exportado"] and not d["error"] and f.get("id") == i and any(f"{f['ruta']}/".startswith(f"{r}/") for r in rutas):
+            if not d["exportado"] and not d["error"] and toca(d["fuente"]):
                 raise ErrorTrabajo("Hay un documento de esa selección en revisión. Guárdalo o empieza de nuevo antes de cambiarlo.")
 
     def cambiar_pais(self, codigo):

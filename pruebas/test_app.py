@@ -1,4 +1,5 @@
 import io
+import os
 import re
 import time
 import zipfile
@@ -736,3 +737,109 @@ def test_en_la_carpeta_de_copias_no_entran_originales(api, tmp_path):
 def test_accesos_directos_existen(api):
     r = api.llamar("accesos")["ok"]
     assert r and all(Path(x["ruta"]).is_absolute() and x["nombre"] for x in r)
+
+
+@pytest.fixture
+def cubo(tmp_path, monkeypatch):
+    """Papelera de mentira: las pruebas no ensucian la del equipo."""
+    from anonimizador import papelera
+    c = tmp_path / "cubo"
+    c.mkdir()
+    monkeypatch.setattr(papelera, "enviar", lambda p: Path(p).rename(c / Path(p).name))
+    return c
+
+
+def test_borrar_en_carpeta_normal_va_a_la_papelera(api, tmp_path, cubo, monkeypatch):
+    from anonimizador import explorador, papelera
+    i, casa, papeles, otra, copias = _explorable(api, tmp_path)
+    borrar = lambda *r: api.llamar("borrar", {"rutas": [str(x) for x in r]})
+    assert borrar(papeles / "nota.txt", papeles / "Dentro") == {"ok": 2}
+    assert (cubo / "nota.txt").read_text("utf-8") == "original" and (cubo / "Dentro" / "carta.txt").exists()
+    # lo que no se toca: segura, lo que la contiene, su interior, las copias, el sistema y la carpeta personal
+    segura = Path(api._bovedas._info(i)["ruta"])
+    for x in (segura, casa, segura / "d", copias, tmp_path, Path.home(), Path(Path.home().anchor), tmp_path / "datos", tmp_path / "no-existe", "suelto"):
+        assert "error" in borrar(x), x
+    with pytest.raises(ErrorBoveda):  # una segura que no está en la lista
+        api._bovedas.ajustes["bovedas"] = []
+        explorador.borrar([str(casa)], api._bovedas)
+    assert segura.is_dir() and copias.is_dir()
+    # si no hay papelera, no se borra
+    def falla(p):
+        raise ErrorBoveda("sin papelera")
+    monkeypatch.setattr(papelera, "enviar", falla)
+    assert "error" in borrar(otra) and otra.is_dir()
+
+
+@pytest.mark.parametrize("mismo_disco", [True, False])
+def test_mover_entre_normales(api, tmp_path, cubo, monkeypatch, mismo_disco):
+    from anonimizador import explorador
+    i, _, papeles, otra, copias = _explorable(api, tmp_path)
+    if not mismo_disco:
+        monkeypatch.setattr(explorador, "_cambiar_de_sitio", lambda *a: False)
+    mover = lambda rs, d: api.llamar("mover", {"origen": {"tipo": "disco", "rutas": [str(r) for r in rs]}, "destino": {"tipo": "disco", "ruta": str(d)}})
+    assert "sí misma" in mover([papeles], papeles / "Dentro")["error"]
+    assert "copias anónimas" in mover([papeles / "nota.txt"], copias)["error"]
+    (otra / "nota.txt").write_text("otra", "utf-8")
+    assert "Ya existe" in mover([papeles / "Dentro", papeles / "nota.txt"], otra)["error"]
+    assert (papeles / "Dentro").is_dir() and (otra / "nota.txt").read_text("utf-8") == "otra"  # todo o nada
+    (otra / "nota.txt").unlink()
+    assert mover([papeles / "Dentro", papeles / "nota.txt"], otra) == {"ok": 2}
+    assert (otra / "Dentro" / "Vacía").is_dir() and (otra / "nota.txt").read_text("utf-8") == "original"
+    assert not (papeles / "nota.txt").exists() and not (papeles / "Dentro").exists()
+    assert len(list(cubo.iterdir())) == (0 if mismo_disco else 2)
+
+
+def test_mover_a_una_segura(api, tmp_path, cubo, monkeypatch):
+    from anonimizador import explorador, papelera
+    i, _, papeles, otra, _ = _explorable(api, tmp_path)
+    b = api._bovedas.boveda(i)
+    mover = lambda rs, d=i: api.llamar("mover", {"origen": {"tipo": "disco", "rutas": [str(r) for r in rs]}, "destino": {"tipo": "boveda", "id": d, "ruta": ""}})
+    assert mover([papeles / "Dentro"]) == {"ok": 1} and b.leer("Dentro/carta.txt") == b"Hola" and b.existe("Dentro/Vacía")
+    assert (cubo / "Dentro" / "carta.txt").exists() and not (papeles / "Dentro").exists()
+    # si falta un archivo en la copia, el original no se toca
+    (papeles / "Dos").mkdir()
+    (papeles / "Dos" / "a.txt").write_text("a", "utf-8")
+    bueno = api._bovedas.importar
+    monkeypatch.setattr(api._bovedas, "importar", lambda *a: bueno(*a) - 1)
+    assert "sigue en su sitio" in mover([papeles / "Dos"])["error"] and (papeles / "Dos" / "a.txt").exists()
+    monkeypatch.setattr(api._bovedas, "importar", bueno)
+    # sin papelera: queda la copia y también el original
+    def falla(p):
+        raise ErrorBoveda("sin papelera")
+    monkeypatch.setattr(papelera, "enviar", falla)
+    assert "sigue en su sitio" in mover([papeles / "nota.txt"])["error"]
+    assert (papeles / "nota.txt").exists() and b.leer("nota.txt") == b"original"
+    # de segura a normal, solo copiar
+    r = api.llamar("mover", {"origen": {"tipo": "boveda", "id": i, "rutas": ["nota.txt"]}, "destino": {"tipo": "disco", "ruta": str(otra)}})
+    assert "solo se puede copiar" in r["error"] and b.existe("nota.txt") and not list(otra.iterdir())
+
+
+def test_mover_entre_dos_seguras(api, tmp_path):
+    i, _, papeles, otra, _ = _explorable(api, tmp_path)
+    j = api._bovedas.crear(otra, "Dos", "otra clave larga")[0]
+    a, b = api._bovedas.boveda(i), api._bovedas.boveda(j)
+    api._bovedas.importar(i, [str(papeles / "Dentro"), str(papeles / "nota.txt")])
+    mover = lambda rs: api.llamar("mover", {"origen": {"tipo": "boveda", "id": i, "rutas": rs}, "destino": {"tipo": "boveda", "id": j, "ruta": ""}})
+    assert mover(["Dentro"]) == {"ok": 1} and b.leer("Dentro/carta.txt") == b"Hola" and b.existe("Dentro/Vacía") and not a.existe("Dentro")
+    b.escribir("nota.txt", b"otra")
+    assert "Ya existe" in mover(["nota.txt"])["error"] and a.leer("nota.txt") == b"original" and b.leer("nota.txt") == b"otra"
+
+
+def test_no_se_quita_un_documento_en_revision(api, tmp_path, cubo):
+    _, _, papeles, otra, _ = _explorable(api, tmp_path)
+    (papeles / "Dentro" / "carta.txt").write_text("DNI 12345678Z", "utf-8")
+    ok(api.llamar("elegir_rutas", {"rutas": [str(papeles / "Dentro")]}))
+    analizar(api)
+    assert "revisión" in api.llamar("borrar", {"rutas": [str(papeles)]})["error"]
+    assert "revisión" in api.llamar("mover", {"origen": {"tipo": "disco", "rutas": [str(papeles / "Dentro")]}, "destino": {"tipo": "disco", "ruta": str(otra)}})["error"]
+    assert api.llamar("borrar", {"rutas": [str(papeles / "nota.txt")]}) == {"ok": 1}
+
+
+@pytest.mark.skipif(not os.environ.get("CI"), reason="usa la papelera de verdad: solo en los equipos de GitHub")
+def test_papelera_de_verdad(tmp_path):
+    from anonimizador import papelera
+    c = Path.home() / "prueba-papelera-preservatias"
+    (c / "x").mkdir(parents=True)
+    (c / "x" / "a.txt").write_text("prueba", "utf-8")
+    papelera.enviar(c)
+    assert not c.exists()
