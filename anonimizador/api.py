@@ -1,13 +1,12 @@
 """Puente entre la interfaz y el programa. Solo se puede llamar a los métodos m_*."""
 import json
 import logging
-import os
 import subprocess
 import sys
 import webbrowser
 from pathlib import Path
 
-from . import VERSION, aviso_ia
+from . import VERSION, aviso_ia, explorador
 from .almacen import TIEMPOS, Ajustes, Secretos
 from .boveda import CONFIG, ErrorBoveda
 from .bovedas import GestorBovedas, buscar_cryptomator
@@ -111,7 +110,7 @@ class Api:
 
     def _importar_soltados(self, destino, rutas):
         try:
-            return {"n": self._bovedas.importar(destino["id"], rutas, destino["ruta"])}
+            return {"n": explorador.pegar({"tipo": "disco", "rutas": rutas}, destino, self._bovedas)}
         except Exception as e:
             return {"error": explicar(e, "No se han podido añadir todos los archivos.")}
 
@@ -178,15 +177,23 @@ class Api:
         return self._servicio.buscar(fuente, terminos, categorias)
 
     def m_mostrar(self, ruta):
-        p = Path(ruta)
-        if ruta not in [d["exportado"] for d in self._servicio.docs.values()] or not p.exists():
-            return
-        if sys.platform == "win32":
-            subprocess.Popen(f'explorer /select,"{p}"')
-        elif sys.platform == "darwin":
-            subprocess.Popen(["open", "-R", str(p)])
-        else:
-            subprocess.Popen(["xdg-open", str(p.parent)])
+        explorador.mostrar(ruta)
+
+    # ---------- carpetas normales ----------
+    def m_accesos(self):
+        return explorador.accesos()
+
+    def m_listar(self, ruta):
+        return explorador.listar(ruta, self._bovedas)
+
+    def m_crear_carpeta(self, ruta, nombre):
+        return explorador.crear_carpeta(ruta, nombre)
+
+    def m_pegar(self, origen, destino):
+        return explorador.pegar(origen, destino, self._bovedas)
+
+    def m_elegir_rutas(self, rutas):
+        return self._elegido(rutas)
 
     # ---------- carpetas seguras ----------
     def m_donde(self, titulo="Elegir carpeta"):
@@ -214,8 +221,8 @@ class Api:
     def m_boveda_crear_copias(self, id, donde, nombre):
         return self._bovedas.crear_copias(id, donde, nombre)
 
-    def m_boveda_anadir(self):
-        r = self._dialogos.carpeta("Elegir una carpeta segura que ya existe")
+    def m_boveda_anadir(self, ruta=""):
+        r = ruta or self._dialogos.carpeta("Elegir una carpeta segura que ya existe")
         return self._bovedas.anadir(r) if r else None
 
     def m_boveda_quitar(self, id):
@@ -253,15 +260,6 @@ class Api:
         if r or quitar:
             self._bovedas.poner_copias(id, r)
         return bool(r or quitar)
-
-    def m_boveda_abrir_copias(self, id):
-        p = Path(self._bovedas._info(id).get("copias") or ".")
-        if not p.is_absolute() or not p.is_dir():
-            raise ErrorBoveda("No encuentro la carpeta de copias. Elige otra.")
-        if sys.platform == "win32":
-            os.startfile(p)
-        else:
-            subprocess.Popen(["open", str(p)])
 
     def m_boveda_carpetas(self, id):
         return self._bovedas.carpetas(id)

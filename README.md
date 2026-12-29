@@ -13,9 +13,12 @@ Quita datos personales de PDF, Word, Excel y texto antes de dárselos a una IA. 
 - **Te deja revisar** el original y el resultado, uno al lado del otro, y cambiar lo que quieras.
 - **Vuelve a poner los datos** en la respuesta de la IA. Cada dato tiene su etiqueta, como `[PERSONA_1]`.
 - **Guarda tus originales cifrados** en carpetas seguras, compatibles con el formato de Cryptomator.
+- **Navega por tus carpetas** seguras y normales desde la misma pantalla, y copia y pega entre ellas.
 - **Nunca modifica tus originales.**
 
 ![Revisión: el original y el resultado con los datos ocultos](docs/revision.jpg)
+
+![Mis archivos: carpetas seguras, copias anónimas y el resto del equipo](docs/archivos.jpg)
 
 ## Instalar
 

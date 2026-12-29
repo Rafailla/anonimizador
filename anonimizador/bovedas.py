@@ -66,6 +66,16 @@ class GestorBovedas:
             raise ErrorBoveda("Esa carpeta es segura o está dentro de una. Elige una carpeta normal: la IA no puede leer las cifradas.")
         self.ajustes.guardar(bovedas=[b | {"copias": carpeta} if b["id"] == i else b for b in self.ajustes["bovedas"]])
 
+    def en_copias(self, ruta):
+        p = Path(ruta).resolve()
+        bases = [Path(b["copias"]).resolve() for b in self.ajustes["bovedas"] if b.get("copias")]
+        return any(p == c or c in p.parents for c in bases)
+
+    def comprobar_copias(self, destino, rutas=None):
+        """La carpeta de copias es la que ve la IA: ahí no entra un original."""
+        if self.en_copias(destino) and not (rutas and all(self.en_copias(r) for r in rutas)):
+            raise ErrorBoveda("Esta carpeta es la de las copias anónimas, la que puede ver la IA. Aquí no se pegan originales. Usa «Anonimizar».")
+
     def propuesta_copias(self, i):
         b = self._info(i)
         return {"donde": str(Path(b["ruta"]).parent), "nombre": b["nombre"] + SUFIJO_COPIAS}
@@ -200,6 +210,7 @@ class GestorBovedas:
         b, n = self.boveda(i), 0
         if es_boveda(destino) or any(es_boveda(p) for p in Path(destino).parents):
             raise ErrorBoveda("Ese sitio está dentro de una carpeta segura. Elige una carpeta normal para la copia sin cifrar.")
+        self.comprobar_copias(destino)
         for r in rutas:
             base = r.rsplit("/", 1)[0] + "/" if "/" in r else ""
             es_carpeta = any(t == "carpeta" and f"{base}{x}" == r for x, t, _ in b.listar(base.strip("/")))

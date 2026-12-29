@@ -8,6 +8,7 @@ preservatIAs: app de escritorio (Windows y Mac) que anonimiza documentos en loca
 - `formatos/`: `pdf.py`, `ooxml.py` (Word y Excel editando el XML), `plano.py`. Misma interfaz, descrita en `__init__.py`.
 - `boveda.py`: formato Cryptomator 8. `bovedas.py`: varias carpetas, cierre automático, convertir, explorador (mover = copiar, comprobar y borrar).
 - Las carpetas seguras guardan solo originales. Las copias anónimas van siempre a una carpeta normal (`copias` de cada una, por defecto «<nombre> - preservatIAzado»). `_ruta_copia` añade ese sufijo si el destino no es la carpeta propia.
+- `explorador.py`: «Mis archivos» en carpetas normales. Solo lista, crea carpetas y copia: ahí no mueve, no renombra ni borra. En la carpeta de copias no entran originales (`comprobar_copias`).
 - `errores.py`: único sitio que traduce errores a mensajes.
 - `trabajo.py`: selección, análisis, revisión, exportación, visor y buscador. Un texto pegado es una fuente `texto`: solo está en memoria y se copia, no se guarda. `almacen.py`: ajustes y equivalencias cifradas.
 - Lo que se oculta a mano va a «Mi lista» y vale para los próximos análisis, salvo «Solo en este documento» (`solo` en cada valor de `trabajo.py`). Una palabra de «Mi lista» nunca parte un dato más largo.

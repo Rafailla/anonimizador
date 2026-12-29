@@ -403,12 +403,11 @@ def test_carpeta_de_copias(api, tmp_path, monkeypatch):
     b = ok(api.llamar("estado"))["bovedas"][0]
     assert b["copias"] == str(tmp_path / "Copias") and b["copias_existe"]
     abiertas = []
-    monkeypatch.setattr("os.startfile", abiertas.append, raising=False)
-    monkeypatch.setattr("subprocess.Popen", lambda x: abiertas.append(x[-1]))
-    ok(api.llamar("boveda_abrir_copias", {"id": i}))
-    assert str(abiertas[0]) == str(tmp_path / "Copias")
+    monkeypatch.setattr("subprocess.Popen", lambda x: abiertas.append(str(x).replace("\\\\", "\\")))
+    ok(api.llamar("mostrar", {"ruta": b["copias"]}))
+    assert str(tmp_path / "Copias") in abiertas[0]
     ok(api.llamar("boveda_copias", {"id": i, "quitar": True}))
-    assert "No encuentro" in api.llamar("boveda_abrir_copias", {"id": i})["error"]
+    assert "No lo encuentro" in api.llamar("mostrar", {"ruta": b["copias"] + " no"})["error"]
     assert ok(api.llamar("estado"))["bovedas"][0]["copias"] == ""
 
 
@@ -675,3 +674,65 @@ def test_anonimizar_texto_sin_documento(api, tmp_path):
     ok(api.llamar("descartar"))
     assert ok(api.llamar("seleccion")) is None
     assert {p for p in tmp_path.rglob("*") if p.is_file() and p.name != "equivalencias.bin"} == antes
+
+
+def _explorable(api, tmp_path):
+    casa, papeles, otra = (tmp_path / x for x in ("sitio", "Papeles", "Otra"))
+    for c in (casa, papeles, otra, papeles / "Dentro" / "Vacía"):
+        c.mkdir(parents=True, exist_ok=True)
+    (papeles / "Dentro" / "carta.txt").write_text("Hola", "utf-8")
+    (papeles / "nota.txt").write_text("original", "utf-8")
+    (papeles / ".oculto").write_text("x", "utf-8")
+    i = api._bovedas.crear(casa, "Casa", "una clave larga")[0]
+    copias = api._bovedas.crear_copias(i, str(tmp_path), "Para la IA")
+    return i, casa, papeles, otra, Path(copias)
+
+
+def test_explorador_lista_carpetas_normales_y_reconoce_las_seguras(api, tmp_path):
+    i, casa, papeles, _, copias = _explorable(api, tmp_path)
+    r = api.llamar("listar", {"ruta": str(papeles)})["ok"]
+    assert {(x["nombre"], x["tipo"], x["visible"]) for x in r["xs"]} == {("Dentro", "carpeta", False), ("nota.txt", "archivo", True)}
+    assert r["partes"][-1] == {"nombre": "Papeles", "ruta": str(papeles)} and not r["copias"]
+    segura = api.llamar("listar", {"ruta": str(casa)})["ok"]["xs"][0]
+    assert segura["tipo"] == "segura" and segura["id"] == i
+    assert api.llamar("listar", {"ruta": str(copias)})["ok"]["copias"]
+    assert "cifrada" in api.llamar("listar", {"ruta": segura["ruta"]})["error"]
+    assert "error" in api.llamar("listar", {"ruta": str(tmp_path / "no")}) and "error" in api.llamar("listar", {"ruta": "."})
+    assert api.llamar("crear_carpeta", {"ruta": str(papeles), "nombre": "Nueva"}) == {"ok": "Nueva"}
+    assert "Ya existe" in api.llamar("crear_carpeta", {"ruta": str(papeles), "nombre": "Nueva"})["error"]
+    assert "error" in api.llamar("crear_carpeta", {"ruta": segura["ruta"], "nombre": "x"})
+
+
+def test_pegar_copia_sin_mover_ni_sobrescribir(api, tmp_path):
+    i, _, papeles, otra, _ = _explorable(api, tmp_path)
+    b = api._bovedas.boveda(i)
+    pegar = lambda o, d: api.llamar("pegar", {"origen": o, "destino": d})
+    disco, segura, a_otra, a_casa = {"tipo": "disco", "rutas": [str(papeles / "nota.txt"), str(papeles / "Dentro")]}, {"tipo": "boveda", "id": i}, {"tipo": "disco", "ruta": str(otra)}, {"tipo": "boveda", "id": i, "ruta": ""}
+    assert pegar(disco, a_otra) == {"ok": 2} and pegar(disco, a_otra) == {"ok": 2}
+    assert (otra / "nota (2).txt").read_text("utf-8") == "original" and (otra / "Dentro" / "Vacía").is_dir() and (otra / "Dentro (2)" / "carta.txt").exists()
+    assert (papeles / "nota.txt").exists() and (papeles / "Dentro" / "carta.txt").exists()
+    assert "sí misma" in pegar({"tipo": "disco", "rutas": [str(papeles)]}, {"tipo": "disco", "ruta": str(papeles / "Dentro")})["error"]
+    assert pegar(disco, a_casa) == {"ok": 2} and b.leer("Dentro/carta.txt") == b"Hola"
+    assert pegar(segura | {"rutas": ["Dentro", "nota.txt"]}, a_casa) == {"ok": 2} and b.leer("Dentro (2)/carta.txt") == b"Hola" and b.leer("nota (2).txt") == b"original"
+    assert "sí misma" in pegar(segura | {"rutas": ["Dentro"]}, a_casa | {"ruta": "Dentro/Vacía"})["error"]
+    assert pegar(segura | {"rutas": ["nota.txt"]}, a_otra) == {"ok": 1} and (otra / "nota (3).txt").exists()
+    api._bovedas.cerrar(i)
+    assert "cerrada" in pegar(segura | {"rutas": ["nota.txt"]}, a_otra)["error"]
+
+
+def test_en_la_carpeta_de_copias_no_entran_originales(api, tmp_path):
+    i, _, papeles, otra, copias = _explorable(api, tmp_path)
+    api._bovedas.importar(i, [str(papeles / "nota.txt")])
+    (copias / "hecha.txt").write_text("[PERSONA_1]", "utf-8")
+    pegar = lambda o, d: api.llamar("pegar", {"origen": o, "destino": {"tipo": "disco", "ruta": str(d)}})
+    for o in ({"tipo": "disco", "rutas": [str(papeles / "nota.txt")]}, {"tipo": "boveda", "id": i, "rutas": ["nota.txt"]}, {"tipo": "disco", "rutas": [str(copias / "hecha.txt"), str(papeles / "nota.txt")]}):
+        assert "copias anónimas" in pegar(o, copias)["error"]
+    assert [p.name for p in copias.iterdir()] == ["hecha.txt"]
+    assert "error" in api._importar_soltados({"tipo": "disco", "ruta": str(copias)}, [str(papeles / "nota.txt")])
+    assert pegar({"tipo": "disco", "rutas": [str(copias / "hecha.txt")]}, copias) == {"ok": 1}
+    assert pegar({"tipo": "disco", "rutas": [str(copias / "hecha.txt")]}, otra) == {"ok": 1}
+
+
+def test_accesos_directos_existen(api):
+    r = api.llamar("accesos")["ok"]
+    assert r and all(Path(x["ruta"]).is_absolute() and x["nombre"] for x in r)

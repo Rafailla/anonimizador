@@ -60,7 +60,8 @@ with sync_playwright() as pw:
 
     # dos carpetas seguras
     for nombre in ("Casa", "Coche"):
-        menu("Carpetas seguras")
+        menu("Mis archivos")
+        b("Crear y gestionar").click()
         b("Crear…").click()
         dlg.sig = [str(T)]
         b("Elegir…").click()
@@ -75,21 +76,25 @@ with sync_playwright() as pw:
         pg.get_by_label("La he guardado").check()
         b("Continuar").click()
         pg.get_by_text("Está vacía").wait_for()
-    b("Volver a la lista").click()
+    b("Crear y gestionar").click()
     foto("1_carpetas")
-    pg.locator("section[aria-label=Casa]").get_by_role("button", name="Ver contenido").click()
+    b("Entrar en Casa").click()
     dlg.sig = [str(P)]
-    b("Añadir carpeta…").click()
+    b("Añadir").click()
+    b("Una carpeta entera…").click()
     b("Abrir Papeles").click()
     b("Abrir Gastos.xlsx").wait_for()
+    b("Añadir").click()
     b("Nueva carpeta…").click()
     pg.get_by_label("Nombre", exact=True).fill("Archivo")
     pg.get_by_role("dialog").get_by_role("button", name="Crear", exact=True).click()
     b("Abrir Archivo").wait_for()
     foto("2_contenido")
     axe("contenido")
-    b("Cerrar todas").click()
-    pg.get_by_role("heading", name="Carpetas seguras").wait_for()
+    b("Cerrar ahora Casa").click()
+    pg.get_by_role("heading", name="Está cerrada").wait_for()
+    menu("Anonimizar")
+    b("Cerrar ahora Coche").click()
 
     # usar carpeta segura: lista, contraseña, árbol
     menu("Anonimizar")
@@ -179,7 +184,7 @@ with sync_playwright() as pw:
     pg.get_by_label("Cierre automático").select_option("0")
     pg.get_by_text("Menos seguro").wait_for()
     foto("11_ajustes_oscuro")
-    for v in ("Anonimizar", "Ver documentos", "Carpetas seguras", "Volver a poner los datos", "Proteger de la IA", "Riesgos de la IA", "Ajustes"):
+    for v in ("Anonimizar", "Ver documentos", "Mis archivos", "Volver a poner los datos", "Proteger de la IA", "Riesgos de la IA", "Ajustes"):
         menu(v)
         pg.wait_for_timeout(300)
         axe(v)
