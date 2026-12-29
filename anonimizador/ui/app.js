@@ -108,7 +108,7 @@ const PINTA = {};
 async function ir(v, foco = true) {
   E.vista = v; const t = ++E.turno; lateral();
   const nodos = await PINTA[v](); if (t !== E.turno) return;
-  const p = $("#principal"), t1 = [nodos].flat(9).filter(Boolean); const y = scrollY; repintar(p, t1); const t2 = $("h1", p); if (t2) t2.tabIndex = -1;
+  const p = $("#principal"), t1 = [nodos].flat(9).filter(Boolean); const y = scrollY; repintar(p, t1); $(".pestanas .activa")?.scrollIntoView({ block: "nearest", inline: "nearest" }); const t2 = $("h1", p); if (t2) t2.tabIndex = -1;
   if (foco) { t2?.focus({ preventScroll: true }); if (innerWidth <= 760) p.scrollIntoView(); else scrollTo(0, 0); } else scrollTo(0, y);
   if (PINTA[v].luego) await con(PINTA[v].luego)();
 }
@@ -578,10 +578,10 @@ document.addEventListener("keydown", (e) => {
 
 /* Un sitio: {tipo:"inicio"}, {tipo:"boveda", id, ruta} o {tipo:"disco", ruta} */
 const mismo = (a, b) => a && b && a.tipo === b.tipo && a.id === b.id && a.ruta === b.ruta;
-const HIS = { xs: [], i: -1 };
-function anotar(s) { if (mismo(HIS.xs[HIS.i], s)) return; HIS.xs.length = HIS.i + 1; HIS.xs.push(s); HIS.i++; }
+let HIS = { xs: [], i: -1 };
+function apuntar(s) { if (mismo(HIS.xs[HIS.i], s)) return; HIS.xs.length = HIS.i + 1; HIS.xs.push(s); HIS.i++; }
 function irA(s, foco = null, nuevo = true) {
-  if (nuevo) anotar(s);
+  if (nuevo) apuntar(s);
   if (s.tipo === "inicio") { E.explorar = null; return ir("carpetas"); }
   const a = E.explorar || { orden: "nombre", sentido: 1, abiertas: new Set() };
   E.explorar = { orden: a.orden, sentido: a.sentido, abiertas: a.abiertas, nota: a.nota && a.id === s.id, id: undefined, ...s, foco, sel: new Set(), ancla: null };
@@ -606,6 +606,46 @@ function moverOCopiar(o, b) {
   if (o.cortar) return notas ? dialogo(`¿Mover ${n} a «${b.nombre}»?`, [h("p", {}, "Se cifra una copia y se comprueba. Después, el original va a la papelera."), notas], { aceptar: "Mover", hacer: async () => "mover" }) : "mover";
   return dialogo(`¿Mover o copiar ${n} a «${b.nombre}»?`, [h("fieldset", { class: "col", style: "border:0;padding:0;margin:0" }, h("legend", { class: "oculto" }, "Qué hacer"), op("mover", "Mover", disco ? "El original va a la papelera cuando la copia cifrada está comprobada." : "Se quita de la otra carpeta segura cuando la copia está comprobada."), op("copiar", "Copiar", disco ? "El original se queda donde está, sin cifrar." : "Queda en las dos carpetas seguras.")), notas], { aceptar: "Continuar", hacer: async (fd) => fd.get("modo") });
 }
+/* Pestañas: cada una recuerda su ubicación, su selección y su historial. Solo viven mientras la app está abierta */
+const PES = { xs: [{ his: HIS, X: null }], i: 0, max: 8 };
+function ponerPestana(i) {
+  const p = PES.xs[i]; PES.i = i; HIS = p.his;
+  E.explorar = p.X?.tipo === "boveda" && !E.bovedas.find((b) => b.id === p.X.id) ? null : p.X;
+}
+function irPestana(i, foco = true) { cerrarMenu(); PES.xs[PES.i].X = E.explorar; ponerPestana(i); return ir(E.explorar ? "explorar" : "carpetas", foco); }
+function nuevaPestana(s = E.explorar ? sitioDe(E.explorar) : { tipo: "inicio" }) {
+  if (PES.xs.length >= PES.max) return avisar(`Caben ${PES.max} pestañas. Cierra alguna.`);
+  PES.xs[PES.i].X = E.explorar; PES.xs.splice(PES.i + 1, 0, { his: { xs: [], i: -1 }, X: null }); ponerPestana(PES.i + 1); return irA(s);
+}
+function cerrarPestana(i) {
+  if (PES.xs.length < 2) return;
+  if (i !== PES.i) { PES.xs.splice(i, 1); if (i < PES.i) PES.i--; return ir(E.vista, false); }
+  PES.xs.splice(i, 1); ponerPestana(Math.min(i, PES.xs.length - 1)); return ir(E.explorar ? "explorar" : "carpetas");
+}
+function pestanas() {
+  const de = (X) => {
+    if (!X) return ["ajustes", "Carpetas seguras"];
+    if (X.tipo === "disco") return [E.bovedas.some((b) => b.copias === X.ruta) ? "copias" : "carpeta", X.ruta.split(/[\\/]/).filter(Boolean).pop() || "Equipo", X.ruta];
+    const b = E.bovedas.find((x) => x.id === X.id); return b ? [b.abierta ? "abierto" : "candado", X.ruta.split("/").pop() || b.nombre, [b.nombre, ...X.ruta.split("/").filter(Boolean)].join(" › ")] : ["ajustes", "Carpetas seguras"];
+  }, T = E.ini.mac ? "⌘" : "Ctrl+";
+  return h("nav", { class: "pestanas", "aria-label": "Pestañas" }, h("ul", {}, PES.xs.map((p, i) => {
+    const X = i === PES.i ? E.explorar : p.X, [icono, t, donde] = de(X), b = h("button", { type: "button", class: "pes", "aria-current": i === PES.i ? "true" : null, title: donde || t, onclick: con(() => i !== PES.i && irPestana(i)) }, ico(icono, 16), h("span", {}, t));
+    if (X) recibe(b, sitioDe(X));
+    // con algo arrastrado encima un momento, la pestaña se abre para soltarlo dentro
+    if (i !== PES.i) { let r; const fuera = () => { clearTimeout(r); b.classList.remove("espera"); }; b.addEventListener("dragenter", () => { fuera(); b.classList.add("espera"); r = setTimeout(() => { if (b.isConnected) irPestana(i, false).catch(alerta); }, 600); }); ["dragleave", "drop"].forEach((x) => b.addEventListener(x, fuera)); }
+    return h("li", { class: i === PES.i ? "activa" : null }, b, PES.xs.length > 1 && h("button", { type: "button", class: "quita", "aria-label": "Cerrar pestaña " + t, title: "Cerrar pestaña" + (i === PES.i ? ` (${T}W)` : ""), onclick: con(() => cerrarPestana(i)) }, h("span", { "aria-hidden": "true" }, "×")));
+  })), h("button", { type: "button", class: "quita", "aria-label": "Nueva pestaña", title: `Nueva pestaña (${T}T)`, disabled: PES.xs.length >= PES.max, onclick: con(() => nuevaPestana()) }, h("span", { "aria-hidden": "true" }, "+")));
+}
+document.addEventListener("keydown", (e) => {
+  if (!["explorar", "carpetas"].includes(E.vista) || $("dialog") || e.altKey) return;
+  const t = e.key.toLowerCase(), n = PES.xs.length;
+  if (e.ctrlKey && t === "tab") { if (n > 1) con(() => irPestana((PES.i + (e.shiftKey ? n - 1 : 1)) % n))(); }
+  else if ((E.ini.mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && t === "t") con(() => nuevaPestana())();
+  else if ((E.ini.mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && t === "w") con(() => cerrarPestana(PES.i))();
+  else return;
+  e.preventDefault(); e.stopImmediatePropagation();
+});
+
 /* Copiar, mover y pegar. Dentro de un mismo sitio, arrastrar mueve; con Ctrl (o Alt en Mac), copia */
 async function pegarEn(o, s) {
   let mueve = o.cortar || o.arrastre && !o.copia && o.tipo === s.tipo && o.id === s.id;
@@ -625,14 +665,15 @@ function ocupado(t) { avisar(t); clearTimeout(avisar.t); }
 const pegar = (o, s) => con(async () => { try { await pegarEn(o, s); } catch (e) { $("#aviso").replaceChildren(); if (E.vista === "explorar") await ir("explorar", false); throw e; } })();
 /* Hace que un sitio reciba lo que se arrastra dentro de la app */
 function recibe(el, s) {
-  const vale = () => {
-    const o = E.arrastra; if (!o || s.tipo === "boveda" && !E.bovedas.find((b) => b.id === s.id)?.abierta) return false;
+  const vale = (e) => {
+    // la marca distingue lo arrastrado desde la app de lo que viene de fuera
+    const o = E.arrastra; if (!o || !e.dataTransfer.types.includes("application/x-anonimizador") || s.tipo === "boveda" && !E.bovedas.find((b) => b.id === s.id)?.abierta) return false;
     return s.id !== o.id || s.ruta !== o.padre && !o.rutas.some((r) => s.ruta === r || s.ruta.startsWith(r + "/") || s.ruta.startsWith(r + "\\"));
   };
   const copia = (e) => E.ini.mac ? e.altKey : e.ctrlKey;
-  el.addEventListener("dragover", (e) => { if (vale()) { e.preventDefault(); e.dataTransfer.dropEffect = copia(e) || E.arrastra.tipo === "boveda" && s.tipo === "disco" ? "copy" : "move"; el.classList.add("encima"); } });
+  el.addEventListener("dragover", (e) => { if (vale(e)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = copia(e) || E.arrastra.tipo === "boveda" && s.tipo === "disco" ? "copy" : "move"; el.classList.add("encima"); } });
   el.addEventListener("dragleave", () => el.classList.remove("encima"));
-  el.addEventListener("drop", (e) => { el.classList.remove("encima"); if (!vale()) return; e.preventDefault(); const o = { ...E.arrastra, copia: copia(e) }; E.arrastra = null; pegar(o, s); });
+  el.addEventListener("drop", (e) => { el.classList.remove("encima"); if (!vale(e)) return; e.preventDefault(); e.stopPropagation(); const o = { ...E.arrastra, copia: copia(e) }; E.arrastra = null; pegar(o, s); });
   return el;
 }
 
@@ -645,16 +686,17 @@ function lugares(accesos, arboles = {}) {
     const cs = arboles[id] || [], hijas = (r) => cs.filter((c) => (c.includes("/") ? c.slice(0, c.lastIndexOf("/")) : "") === r).sort(nat), xs = hijas(padre);
     return xs.length > 0 && h("ul", {}, xs.map((r) => { const k = id + ":" + r, ab = X.abiertas.has(k), n = r.split("/").pop(); return h("li", {}, h("div", { class: "rama" }, hijas(r).length ? gira(k, "Subcarpetas de " + n, ab) : h("span", { class: "gira" }), boton({ tipo: "boveda", id, ruta: r }, "carpeta", n)), ab && ramas(id, r)); }));
   };
-  const segura = (b) => h("li", {}, boton({ tipo: "boveda", id: b.id, ruta: "" }, b.abierta ? "abierto" : "candado", b.nombre, { onclick: con(() => abrirSegura(b)), class: "nav segura" + (b.abierta ? " abierta" : "") }, h("span", { class: "estado" }, !b.existe ? "No está" : b.abierta ? "Abierta" : "Cerrada")),
-    b.abierta && ramas(b.id, ""), b.copias_existe && h("ul", {}, h("li", { class: "rama" }, h("span", { class: "gira" }), boton({ tipo: "disco", ruta: b.copias }, "copias", "Copias anónimas", { "aria-label": "Copias anónimas de " + b.nombre }))));
-  return h("nav", { class: "carpetas", "aria-label": "Lugares" }, h("p", { class: "grupo", id: "g1" }, "Carpetas seguras"), h("ul", { "aria-labelledby": "g1" }, E.bovedas.map(segura), h("li", {}, boton({ tipo: "inicio" }, "ajustes", "Crear y gestionar"))),
+  /* Las copias van al lado de su carpeta segura, no dentro: son una carpeta normal */
+  const segura = (b) => [h("li", {}, boton({ tipo: "boveda", id: b.id, ruta: "" }, b.abierta ? "abierto" : "candado", b.nombre, { onclick: con(() => abrirSegura(b)), class: "nav segura" + (b.abierta ? " abierta" : "") }, h("span", { class: "estado" }, !b.existe ? "No está" : b.abierta ? "Abierta" : "Cerrada")),
+    b.abierta && ramas(b.id, "")), b.copias_existe && h("li", {}, boton({ tipo: "disco", ruta: b.copias }, "copias", [`${b.nombre} (copias anónimas)`, h("span", { class: "mu bajo" }, "Sin cifrar")], { class: "nav doble" }))];
+  return h("nav", { class: "carpetas", "aria-label": "Lugares" }, h("p", { class: "grupo", id: "g1" }, "Carpetas seguras y sus copias"), h("ul", { "aria-labelledby": "g1" }, E.bovedas.flatMap(segura), h("li", {}, boton({ tipo: "inicio" }, "ajustes", "Crear y gestionar"))),
     h("p", { class: "grupo", id: "g2" }, "Este equipo"), h("ul", { "aria-labelledby": "g2" }, accesos.map((a) => h("li", {}, boton({ tipo: "disco", ruta: a.ruta }, a.icono, a.nombre)))));
 }
 const historial = () => [["Atrás", -1, "izda"], ["Adelante", 1, "dcha"]].map(([t, d, i]) => h("button", { type: "button", class: "btn ico", "aria-label": t, title: t, disabled: !HIS.xs[HIS.i + d], onclick: () => porHistoria(d) }, ico(i)));
-const marco = (panel, ...centro) => h("section", { class: "card explorador", "aria-label": "Mis archivos" }, h("div", { class: "cuerpo" }, panel, h("div", { class: "centro" }, centro)));
+const marco = (panel, ...centro) => h("section", { class: "card explorador", "aria-label": "Mis archivos" }, pestanas(), h("div", { class: "cuerpo" }, panel, h("div", { class: "centro" }, centro)));
 
 PINTA.carpetas = async () => {
-  E.explorar = null; anotar({ tipo: "inicio" }); const accesos = await api("accesos");
+  E.explorar = null; apuntar({ tipo: "inicio" }); const accesos = await api("accesos");
   return [cab("Carpetas seguras", "Protegen tus documentos mientras están cerradas. Puedes tener todas las que quieras."),
     marco(lugares(accesos), h("div", { class: "resumen" }, E.bovedas.length > 0 && h("ul", { class: "seguras" }, E.bovedas.map((b) => h("li", { class: "row" }, h("div", { class: "rompe", style: "flex:1 1 220px" }, h("h2", {}, b.nombre), h("p", { class: "mu pq" }, b.ruta)), h("div", { class: "fila" }, botonesDe(b))))),
       h("div", { class: "tarjetas" }, [["Crear una nueva", "Eliges el nombre, el sitio y la contraseña.", "Crear…", crearBoveda], ["Convertir una carpeta", "Se cifra una copia y se comprueba archivo por archivo.", "Convertir…", convertir], ["Añadir una que ya existe", "Por ejemplo, una que creaste en tu otro equipo.", "Añadir…", async () => { if (await api("boveda_anadir")) await refrescar(true); }], ["Abrir en el móvil", "Para ver o compartir un documento desde el teléfono.", "Ver cómo…", enElMovil]].map(([t, d, b, f], i) => h("section", {}, h("div", {}, h("h3", {}, t), h("p", { class: "mu pq" }, d)), btn(b, con(f), !i && !E.bovedas.length ? "pri" : ""))))))];
@@ -715,7 +757,7 @@ PINTA.explorar = async () => {
   const todo = () => { X.sel = new Set(xs.map((x) => x.nombre)); marcar(); }, sistema = E.ini.mac ? "Mostrar en el Finder" : "Mostrar en el Explorador";
   const anadir = () => [["Nueva carpeta…", nueva], enSegura && ["Archivos…", importar(false)], enSegura && ["Una carpeta entera…", importar(true)]];
   const mas = () => { const no = !X.sel.size; return [...(enSegura ? [["Mover a…", moverA, "", no], ["Guardar copia sin cifrar…", extraer, "", no]] : [[sistema, mostrar]]), null, ["Seleccionar todo", todo, "", !xs.length], ["Actualizar", () => ir("explorar", false)]]; };
-  const contexto = () => { const s = elegidos(), uno = s.length === 1; return [uno && (s[0].tipo !== "archivo" || s[0].visible) && ["Abrir", () => abrir(s[0])], puede() && ["Anonimizar", anon], null, ["Cortar", () => copia(true)], ["Copiar", () => copia(false)], null, ...(enSegura ? [uno && ["Renombrar…", renombrar], ["Mover a…", moverA], ["Guardar copia sin cifrar…", extraer], null, ["Borrar…", borrar, "pel"]] : [[sistema, mostrar], null, ["Borrar…", borrar, "pel"]])]; };
+  const contexto = () => { const s = elegidos(), uno = s.length === 1; return [uno && (s[0].tipo !== "archivo" || s[0].visible) && ["Abrir", () => abrir(s[0])], uno && s[0].tipo === "carpeta" && ["Abrir en otra pestaña", con(() => nuevaPestana(sitio(s[0].ruta)))], puede() && ["Anonimizar", anon], null, ["Cortar", () => copia(true)], ["Copiar", () => copia(false)], null, ...(enSegura ? [uno && ["Renombrar…", renombrar], ["Mover a…", moverA], ["Guardar copia sin cifrar…", extraer], null, ["Borrar…", borrar, "pel"]] : [[sistema, mostrar], null, ["Borrar…", borrar, "pel"]])]; };
 
   // ----- barra: los mismos botones siempre en el mismo sitio; los que no tocan se apagan -----
   const B = { anon: btn("Anonimizar", anon, "pri", { "data-k": "anon" }), cortar: btn("Cortar", () => copia(true)), copiar: btn("Copiar", () => copia(false)), pegar: btn("Pegar", pega), nombre: enSegura && btn("Renombrar…", renombrar), borrar: btn("Borrar…", borrar) };
@@ -766,7 +808,7 @@ PINTA.explorar = async () => {
   const cuerpo = xs.map(fila); marcar();
   const vacio = (icono, t, d, ...bs) => h("div", { class: "vacio col pad" }, ico(icono, 40), h("div", {}, h("h2", {}, t), d && h("p", { class: "mu rompe" }, d)), h("div", { class: "fila", style: "justify-content:center" }, bs));
   const tabla = () => { const l = h("div", { class: "lista" }, xs.length ? h("table", { "aria-label": "Contenido" }, h("thead", {}, h("tr", {}, h("th", { class: "marca" }, todos), orden("nombre", "Nombre"), !enSegura && orden("fecha", "Modificado", "fecha"), orden("tipo", "Tipo", "col2"), orden("tam", "Tamaño", "num"))), h("tbody", {}, cuerpo)) : vacio("carpeta", "Está vacía", enSegura ? "Añade archivos o arrástralos aquí." : null, enSegura && btn("Añadir archivos…", importar(false), "pri")));
-    l.addEventListener("contextmenu", (e) => { e.preventDefault(); abrirMenu([["Pegar", pega, "", !E.porta], null, ...anadir(), null, ["Actualizar", () => ir("explorar", false)]], e.clientX, e.clientY, null); }); return l; };
+    l.addEventListener("contextmenu", (e) => { e.preventDefault(); abrirMenu([["Pegar", pega, "", !E.porta], null, ...anadir(), null, ["Actualizar", () => ir("explorar", false)]], e.clientX, e.clientY, null); }); return recibe(l, aqui); };
   const sub = enSegura ? null : L.copias ? "Aquí van las copias anónimas. Es la carpeta que puedes dar a la IA." : null;
   return [cab(partes.at(-1).nombre, sub, enSegura ? botonesDe(b, true) : h("span", { class: "chapa " + (L.copias ? "ok" : "") }, L.copias ? "Copias anónimas" : "Carpeta normal, sin cifrar")),
     marco(lugares(accesos, { [id]: carpetas }),

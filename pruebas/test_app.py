@@ -843,3 +843,10 @@ def test_papelera_de_verdad(tmp_path):
     (c / "x" / "a.txt").write_text("prueba", "utf-8")
     papelera.enviar(c)
     assert not c.exists()
+
+
+def test_la_interfaz_no_repite_nombres():
+    """Dos funciones con el mismo nombre: la segunda anula a la primera sin avisar."""
+    js = (Path(__file__).parent.parent / "anonimizador" / "ui" / "app.js").read_text("utf-8")
+    nombres = re.findall(r"^(?:async )?(?:function|const|let|class) +(\w+)", js, re.M)
+    assert len(nombres) > 50 and sorted(nombres) == sorted(set(nombres))
