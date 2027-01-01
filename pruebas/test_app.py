@@ -1,4 +1,6 @@
+import hashlib
 import io
+import json
 import os
 import re
 import time
@@ -850,3 +852,68 @@ def test_la_interfaz_no_repite_nombres():
     js = (Path(__file__).parent.parent / "anonimizador" / "ui" / "app.js").read_text("utf-8")
     nombres = re.findall(r"^(?:async )?(?:function|const|let|class) +(\w+)", js, re.M)
     assert len(nombres) > 50 and sorted(nombres) == sorted(set(nombres))
+
+
+def _publicacion(monkeypatch, version="99.0.0", datos=b"instalador", huella=None, url=None):
+    """GitHub de mentira. Las pruebas nunca se conectan."""
+    from anonimizador import actualizar
+    monkeypatch.setattr(actualizar, "_sufijo", lambda: "-windows.exe")
+    monkeypatch.setattr(actualizar, "instalable", lambda: True)
+    nombre = f"preservatIAs-{version}-windows.exe"
+    url = url or actualizar.DESCARGAS + f"v{version}/{nombre}"
+    d = {"tag_name": "v" + version, "body": "**Novedades**\n- Algo [nuevo](https://x.y)\n\n**Descarga el archivo de tu sistema**\n- otro",
+         "assets": [{"name": nombre, "size": len(datos), "browser_download_url": url, "digest": "sha256:" + (huella or hashlib.sha256(datos).hexdigest())}]}
+    monkeypatch.setattr(actualizar, "_abrir", lambda u: io.BytesIO(json.dumps(d).encode() if u == actualizar.API else datos))
+    return actualizar
+
+
+def _descargar(api):
+    ok(api.llamar("actualizacion_descargar"))
+    for _ in range(100):
+        p = ok(api.llamar("actualizacion_progreso"))
+        if p["estado"] != "descargando":
+            return p
+        time.sleep(.05)
+    raise AssertionError("no termina")
+
+
+def test_actualizacion(api, monkeypatch):
+    _publicacion(monkeypatch)
+    i = ok(api.llamar("actualizacion_buscar"))
+    assert i["hay"] and i["instalable"] and i["version"] == "99.0.0" and i["novedades"] == "Novedades\n- Algo nuevo"
+    assert "Primero" in api.llamar("actualizacion_instalar")["error"]
+    assert _descargar(api)["estado"] == "lista"
+    abiertos, salidas = [], []
+    monkeypatch.setattr("subprocess.Popen", lambda x, **k: abiertos.append(x))
+    monkeypatch.setattr(api._servicio, "pendientes", lambda: True)
+    assert "sin guardar" in api.llamar("actualizacion_instalar")["error"] and not abiertos
+    monkeypatch.setattr(api._servicio, "pendientes", lambda: False)
+    api._salir = lambda: salidas.append(1)
+    ok(api.llamar("actualizacion_instalar"))
+    assert len(abiertos) == 1 and "preservatIAs-99.0.0" in str(abiertos[0])
+    time.sleep(1.5)
+    assert salidas
+
+
+@pytest.mark.parametrize("version", ["0.1.0", "actual"])
+def test_sin_version_nueva(api, monkeypatch, version):
+    from anonimizador import VERSION
+    _publicacion(monkeypatch, VERSION if version == "actual" else version)
+    assert not ok(api.llamar("actualizacion_buscar"))["hay"]
+    assert "error" in api.llamar("actualizacion_descargar")
+
+
+def test_actualizacion_que_no_es_la_publicada(api, monkeypatch):
+    _publicacion(monkeypatch, huella="0" * 64)
+    ok(api.llamar("actualizacion_buscar"))
+    p = _descargar(api)
+    assert p["estado"] == "error" and "no es igual" in p["error"] and api._actualizador.archivo is None
+    assert "error" in api.llamar("actualizacion_instalar")
+
+
+def test_actualizacion_solo_de_github(api, monkeypatch):
+    a = _publicacion(monkeypatch, url="https://otra.web/preservatIAs.exe")
+    i = ok(api.llamar("actualizacion_buscar"))
+    assert i["hay"] and not i["instalable"]
+    assert a._permitida("https://release-assets.githubusercontent.com/x")
+    assert not any(map(a._permitida, ["http://github.com/x", "https://github.com.otra.web/x", "https://otragithubusercontent.com/x", "file:///c:/x"]))

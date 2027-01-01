@@ -10,6 +10,7 @@ preservatIAs: app de escritorio (Windows y Mac) que anonimiza documentos en loca
 - Las carpetas seguras guardan solo originales. Las copias anónimas van siempre a una carpeta normal (`copias` de cada una, por defecto «<nombre> - preservatIAzado»). `_ruta_copia` añade ese sufijo si el destino no es la carpeta propia.
 - `explorador.py`: «Mis archivos» en carpetas normales. Lista, crea carpetas, copia, mueve y borra; no renombra. Al mover: copia, comprueba y papelera (en el mismo disco, cambio directo). De segura a normal solo se copia. `_quitable` protege carpetas del sistema, seguras y de copias. En la carpeta de copias no entran originales (`comprobar_copias`). Pestañas en `ui/app.js` (`PES`): solo en memoria.
 - `papelera.py`: papelera de Windows y Mac. Si el sistema no va a reciclar, se cancela: en carpetas normales no hay borrado definitivo.
+- `actualizar.py`: busca la última publicación de GitHub, descarga, comprueba la huella y abre el instalador. Necesita publicaciones `vX.Y.Z` con `preservatIAs-X.Y.Z-windows.exe` y `-mac-apple-silicon.dmg`.
 - `errores.py`: único sitio que traduce errores a mensajes.
 - `trabajo.py`: selección, análisis, revisión, exportación, visor y buscador. Un texto pegado es una fuente `texto`: solo está en memoria y se copia, no se guarda. `almacen.py`: ajustes y equivalencias cifradas.
 - Lo que se oculta a mano va a «Mi lista» y vale para los próximos análisis, salvo «Solo en este documento» (`solo` en cada valor de `trabajo.py`). Una palabra de «Mi lista» nunca parte un dato más largo.
@@ -22,7 +23,7 @@ preservatIAs: app de escritorio (Windows y Mac) que anonimiza documentos en loca
 - `api.py`: única puerta desde la interfaz (`llamar` → `m_*`). `ui/`: interfaz.
 
 ## Reglas que no se rompen
-1. Ninguna conexión a internet desde la app.
+1. Ninguna conexión a internet desde la app, salvo buscar y descargar actualizaciones (`actualizar.py`): solo cuando la persona pulsa el botón, solo contra GitHub y sin enviar datos.
 2. Nunca se modifica un original. Nunca se sobrescribe un archivo.
 3. Al guardar siempre se avisa de que hay que revisar, y toda copia se reabre y se comprueba (`restos`). Si queda algo, no se guarda.
 4. Nada de datos personales en registros ni en mensajes de error.
@@ -40,5 +41,5 @@ preservatIAs: app de escritorio (Windows y Mac) que anonimiza documentos en loca
 
 ## Estado
 - Hecho: PDF con texto, Word, Excel, txt/csv/md, varias carpetas seguras, visor, buscador, recuperar, proteger de la IA, instaladores.
-- Sin probar en equipos reales: instalador de Windows, `.dmg`, arrastrar y soltar, aviso al cerrar la ventana, detección de pantalla bloqueada, Cryptomator como unidad.
+- Sin probar en equipos reales: instalador de Windows, `.dmg`, arrastrar y soltar, aviso al cerrar la ventana, actualizar desde la app, detección de pantalla bloqueada, Cryptomator como unidad.
 - Pendiente: fase 2, OCR de escaneados e imágenes. Fase 3, Pages y Numbers en Mac.

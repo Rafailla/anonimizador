@@ -1,6 +1,6 @@
 ﻿ANTES DE EMPEZAR
 
-preservatIAs quita datos personales de PDF, Word, Excel y texto antes de dárselos a una IA. Todo se procesa en tu equipo.
+preservatIAs quita datos personales de PDF, Word, Excel y texto antes de dárselos a una IA. Todo se procesa en tu equipo. Solo se conecta a internet si buscas actualizaciones.
 
 EL RIESGO NO ES CERO
 Ningún detector lo encuentra todo. Revisa siempre cada copia antes de compartirla.

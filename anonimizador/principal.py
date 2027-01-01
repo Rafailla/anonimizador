@@ -87,6 +87,8 @@ def autoprueba():
         assert Boveda.abrir(b.ruta, "clave de prueba").leer("a/b.txt") == b"hola"
     assert (UI / "index.html").exists() and (UI / "app.js").exists()
     assert sys.platform != "win32" or icono(), "falta el icono"
+    from .actualizar import contexto
+    assert contexto().cert_store_stats()["x509_ca"], "no hay certificados para buscar actualizaciones"
     import webview  # noqa: F401
 
     from . import papelera

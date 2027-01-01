@@ -40,3 +40,10 @@ Name: "{autoprograms}\preservatIAs"; Filename: "{app}\preservatIAs.exe"; AppUser
 Name: "{autodesktop}\preservatIAs"; Filename: "{app}\preservatIAs.exe"; AppUserModelID: "preservatIAs.app"; Tasks: escritorio
 [Run]
 Filename: "{app}\preservatIAs.exe"; Description: "{cm:LaunchProgram,preservatIAs}"; Flags: nowait postinstall skipifsilent
+; Al actualizar desde la propia app, se vuelve a abrir sola
+Filename: "{app}\preservatIAs.exe"; Flags: nowait; Check: Relanzar
+[Code]
+function Relanzar: Boolean;
+begin
+  Result := ExpandConstant('{param:RELANZAR|0}') = '1';
+end;

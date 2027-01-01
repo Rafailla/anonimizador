@@ -1,6 +1,6 @@
 # preservatIAs
 
-Quita datos personales de PDF, Word, Excel y texto antes de dárselos a una IA. Todo se procesa en tu equipo: la app no se conecta a internet.
+Quita datos personales de PDF, Word, Excel y texto antes de dárselos a una IA. Todo se procesa en tu equipo: tus documentos no salen de él. La app solo se conecta a internet si buscas actualizaciones.
 
 **[Descargar la última versión](https://github.com/Rafailla/anonimizador/releases/latest)** · Gratis y de código abierto
 
@@ -40,7 +40,9 @@ Míralo en el **menú Apple > Acerca de este Mac**.
 La versión de Mac todavía no se ha probado en equipos reales. No hay instalador para Mac con procesador Intel.
 
 ### Actualizar
-La app no busca versiones nuevas. Descarga la última e instálala encima: conservas tus ajustes, carpetas seguras y etiquetas. Si usabas Anonimizador en Mac, borra tú la app antigua.
+En **Actualizaciones**, pulsa **Buscar actualizaciones**. Si hay una versión nueva y quieres instalarla, pulsa **Actualizar ahora**. En Windows se instala y la app vuelve a abrirse. En Mac se abre el instalador: arrastra la app a Aplicaciones. La app nunca busca por su cuenta.
+
+Desde la 0.10.0 o anterior, descarga la última e instálala encima. En todos los casos conservas tus ajustes, carpetas seguras y etiquetas. Si usabas Anonimizador en Mac, borra tú la app antigua.
 
 ## Primeros pasos
 1. En **Anonimizar**, elige documentos o pega un texto.

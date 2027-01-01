@@ -3,10 +3,12 @@ import json
 import logging
 import subprocess
 import sys
+import threading
 import webbrowser
 from pathlib import Path
 
 from . import VERSION, aviso_ia, explorador
+from .actualizar import PAGINA, Actualizador, ErrorActualizacion
 from .almacen import TIEMPOS, Ajustes, Secretos
 from .boveda import CONFIG, ErrorBoveda
 from .bovedas import GestorBovedas, buscar_cryptomator
@@ -27,6 +29,7 @@ class Api:
         self._servicio = Servicio(self._ajustes, self._secretos, self._bovedas)
         self._bovedas.al_cerrar = self._servicio.olvidar_boveda
         self._dialogos, self._salir = dialogos, lambda: None
+        self._actualizador = Actualizador()
         self._bovedas.vigilar()
 
     def llamar(self, nombre, args=None):
@@ -86,6 +89,28 @@ class Api:
     def m_salir(self):
         self._bovedas.cerrar_todas()
         self._salir()
+
+    # ---------- actualizaciones ----------
+    def m_actualizacion_buscar(self):
+        return self._actualizador.buscar()
+
+    def m_actualizacion_descargar(self):
+        self._actualizador.descargar()
+
+    def m_actualizacion_progreso(self):
+        return self._actualizador.progreso
+
+    def m_actualizacion_instalar(self):
+        """Instalar cierra la app: antes se comprueba que no se pierde nada."""
+        if self._servicio.pendientes():
+            raise ErrorActualizacion("Tienes una revisión sin guardar. Guárdala o empieza de nuevo antes de actualizar.")
+        if self._servicio.progreso["estado"] == "analizando" or any(c["estado"] == "en curso" for c in self._bovedas.conversiones.values()):
+            raise ErrorActualizacion("Hay una tarea en marcha. Espera a que termine antes de actualizar.")
+        self._actualizador.instalar()
+        threading.Timer(1, self.m_salir).start()  # deja responder a la interfaz antes de cerrar
+
+    def m_web_descargas(self):
+        webbrowser.open(PAGINA)
 
     # ---------- elegir ----------
     def m_elegir_archivos(self):

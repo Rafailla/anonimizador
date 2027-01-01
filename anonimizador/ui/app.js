@@ -8,6 +8,7 @@ const ICO = {
   ajustes: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4", ojo: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
   carpeta: "M3 6h6l2 2h10v11H3z", subir: "M12 15V4M8 8l4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3", abierto: "M6 11h12v9H6zM8.5 11V7a3.5 3.5 0 0 1 6.7-1.4", copias: "M8 7h11v13H8zM5 16V4h10M11 12h5M11 16h5", escritorio: "M3 5h18v11H3zM9 20h6M12 16v4", documentos: "M6 3h8l4 4v14H6zM14 3v4h4", descargas: "M12 4v11M8 11l4 4 4-4M5 20h14", nube: "M7 18a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 9a4.5 4.5 0 0 1 0 9z", disco: "M3 13h18v6H3zM5 13l2-8h10l2 8M17 16v.1", izda: "M15 6l-6 6 6 6",
   arriba: "M6 15l6-6 6 6", abajo: "M6 9l6 6 6-6", dcha: "M9 6l6 6-6 6",
+  actualizar: "M20 12a8 8 0 0 1-14.5 4.5M4 12a8 8 0 0 1 14.500-4.500M18.500 3v4.500H14M5.500 21v-4.500H10",
   alerta: "M12 4l9 16H3zM12 10v5M12 17.5v.1", alto: "M8.5 3h7L21 8.5v7L15.5 21h-7L3 15.5v-7zM9 9l6 6M15 9l-6 6", bien: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12.5l2.8 2.8L16 9.5"
 };
 
@@ -84,7 +85,7 @@ async function pedirClave(b, tarea = false) {
 }
 
 /* ---------- navegación ---------- */
-const MENU = [["Trabajar"], ["anonimizar", "Anonimizar", "doc"], ["recuperar", "Volver a poner los datos", "volver"], ["Mis documentos"], ["carpetas", "Mis archivos", "carpeta"], ["visor", "Ver documentos", "ojo"], ["Usar la IA con cuidado"], ["ia", "Proteger de la IA", "escudo"], ["riesgos", "Riesgos de la IA", "alerta"], [""], ["ajustes", "Ajustes", "ajustes"]];
+const MENU = [["Trabajar"], ["anonimizar", "Anonimizar", "doc"], ["recuperar", "Volver a poner los datos", "volver"], ["Mis documentos"], ["carpetas", "Mis archivos", "carpeta"], ["visor", "Ver documentos", "ojo"], ["Usar la IA con cuidado"], ["ia", "Proteger de la IA", "escudo"], ["riesgos", "Riesgos de la IA", "alerta"], [""], ["ajustes", "Ajustes", "ajustes"], ["actualizar", "Actualizaciones", "actualizar"]];
 /* Al repintar, el foco del teclado vuelve al mismo control */
 const senas = (e) => e.id || e.dataset.k || e.getAttribute("aria-label") || (e.tagName === "BUTTON" ? e.textContent : "");
 function repintar(sitio, nodos) {
@@ -880,6 +881,54 @@ PINTA.ia = async () => {
         btn("Copiar regla", () => copiar(x.regla)), x.protegidas.length > 0 && btn("Quitar bloqueo", con(async () => { await api("desbloquear_claude_code"); avisar("Bloqueo quitado"); ir("ia", false); }))))];
 };
 
+/* ---------- actualizaciones ---------- */
+const ACT = { info: null, buscando: false, prog: null };
+const megas = (n) => `${Math.round(n / 1048576)} MB`;
+const repintarAct = async () => { if (E.vista === "actualizar") await ir("actualizar", false); };
+const buscarVersion = con(async () => {
+  if (ACT.buscando) return;
+  ACT.buscando = true; ACT.info = ACT.prog = null; await repintarAct();
+  try {
+    ACT.info = await api("actualizacion_buscar");
+    decir(ACT.info.hay ? `Hay una versión nueva, la ${ACT.info.version}` : "Tienes la última versión");
+  } finally { ACT.buscando = false; await repintarAct(); }
+});
+const instalarVersion = con(async () => { await api("actualizacion_instalar"); ACT.prog = { estado: "instalando" }; await repintarAct(); });
+async function seguirDescarga() {
+  while (ACT.prog?.estado === "descargando") {
+    await new Promise((f) => setTimeout(f, 400));
+    ACT.prog = await api("actualizacion_progreso");
+    const b = $("#barraAct"); if (b) { b.max = ACT.prog.total || 1; b.value = ACT.prog.hechos; $("#vaAct").textContent = `${megas(ACT.prog.hechos)} de ${megas(ACT.prog.total)}`; }
+  }
+  await repintarAct();
+  if (ACT.prog.estado === "error") return alerta(new Error(ACT.prog.error));
+  // Solo se instala sola si la persona sigue aquí: así no se cierra la app mientras hace otra cosa
+  if (E.vista === "actualizar" && !$("dialog")) await instalarVersion(); else avisar("Actualización descargada. Instálala desde «Actualizaciones».");
+}
+const actualizarYa = con(async () => {
+  await api("actualizacion_descargar"); ACT.prog = { estado: "descargando", hechos: 0, total: ACT.info.tam };
+  await repintarAct(); await seguirDescarga();
+});
+function versionNueva() {
+  const i = ACT.info, p = ACT.prog?.estado, mac = E.ini.mac;
+  let accion;
+  if (p === "descargando") accion = [h("p", { role: "status" }, "Descargando…"), h("progress", { id: "barraAct", max: ACT.prog.total || 1, value: ACT.prog.hechos, "aria-label": "Descarga" }), h("p", { class: "mu pq", id: "vaAct" }, `${megas(ACT.prog.hechos)} de ${megas(ACT.prog.total)}`)];
+  else if (p === "instalando") accion = h("p", { role: "status" }, mac ? "La app se va a cerrar. Arrastra preservatIAs a Aplicaciones y ábrela otra vez." : "La app se va a cerrar, se instalará la versión nueva y se abrirá sola.");
+  else if (!i.instalable) accion = [h("p", {}, "Desde aquí no se puede instalar. Descárgala e instálala encima."), h("div", {}, btn("Abrir la página de descargas", con(() => api("web_descargas")), "pri"))];
+  else accion = [h("p", { class: "mu" }, mac ? "Se descarga, se comprueba y se abre. La app se cerrará para que arrastres la nueva a Aplicaciones." : "Se descarga, se comprueba y se instala. La app se cerrará y volverá a abrirse."),
+    h("div", { class: "fila" }, p === "lista" ? btn(mac ? "Abrir el instalador" : "Instalar y reiniciar", instalarVersion, "pri") : btn(`Actualizar ahora (${megas(i.tam)})`, actualizarYa, "pri"), btn("Ver en el navegador", con(() => api("web_descargas"))))];
+  return h("section", { class: "card pad col" }, h("h2", {}, `Hay una versión nueva: ${i.version}`), i.novedades && h("div", {}, h("h3", {}, "Sobre esta versión"), h("p", { class: "rompe", style: "white-space:pre-line" }, i.novedades)), h("p", {}, "Conservas tus ajustes, carpetas seguras y etiquetas."), accion);
+}
+PINTA.actualizar = () => {
+  const ocupado = ACT.buscando || ["descargando", "instalando"].includes(ACT.prog?.estado);
+  return [cab("Actualizaciones", "Comprueba si hay una versión nueva. Tú decides si instalarla."),
+    h("section", { class: "card pad col" }, h("p", {}, `Tienes preservatIAs ${E.ini.version}.`),
+      h("div", {}, btn(ACT.buscando ? "Buscando…" : "Buscar actualizaciones", buscarVersion, ACT.info?.hay ? "" : "pri", { disabled: ocupado })),
+      ACT.info && !ACT.info.hay && h("p", { class: "nota ok" }, "Tienes la última versión."),
+      h("p", { class: "mu pq" }, "La app solo se conecta a GitHub cuando pulsas el botón. No envía tus documentos ni datos sobre ti.")),
+    ACT.info?.hay && versionNueva()];
+};
+
 /* ---------- ajustes ---------- */
 const TIEMPO = { 0: "Nunca", 1: "1 minuto", 5: "5 minutos", 15: "15 minutos", 30: "30 minutos", 60: "1 hora" };
 PINTA.ajustes = () => {
@@ -897,7 +946,7 @@ PINTA.ajustes = () => {
     h("section", { class: "card pad col" }, h("div", {}, h("label", { for: "milista" }, h("h2", {}, "Mi lista")), h("p", { class: "mu" }, "Palabras que siempre se ocultan, una por línea. Aquí se añade también lo que ocultas a mano al revisar. Borra lo que ya no quieras. Se guarda sola y cifrada.")), lista),
     h("section", { class: "card pad col" }, h("div", {}, h("h2", {}, "Tabla de etiquetas"), h("p", { class: "mu" }, "Une cada etiqueta, como [PERSONA_1], con su dato real. Se guarda cifrada en este equipo.")), h("div", {}, btn("Borrar la tabla…", con(async () => { if (await dialogo("¿Borrar la tabla de etiquetas?", h("p", {}, "No podrás recuperar los datos reales de las copias que ya has hecho."), { aceptar: "Borrar", peligro: true })) { await api("borrar_equivalencias"); avisar("Tabla borrada"); } }), "pel"))),
     h("section", { class: "card pad col" }, h("div", {}, h("h2", {}, "Acerca de"), h("p", { class: "mu" }, `preservatIAs ${E.ini.version}. Software libre con licencia AGPL 3.0, sin garantía. Puedes usarlo, estudiarlo, cambiarlo y compartirlo.`)),
-      h("div", { class: "fila" }, btn("Ver el código y las novedades", con(() => api("web_codigo")))), h("p", { class: "mu pq" }, "Se abre en tu navegador. La app no se conecta a internet ni busca actualizaciones."))];
+      h("div", { class: "fila" }, btn("Ver el código y las novedades", con(() => api("web_codigo")))), h("p", { class: "mu pq" }, "Se abre en tu navegador. La app solo se conecta a internet si buscas o instalas una actualización en «Actualizaciones»."))];
 };
 
 /* ---------- arranque ---------- */

@@ -184,7 +184,7 @@ with sync_playwright() as pw:
     pg.get_by_label("Cierre automático").select_option("0")
     pg.get_by_text("Menos seguro").wait_for()
     foto("11_ajustes_oscuro")
-    for v in ("Anonimizar", "Ver documentos", "Mis archivos", "Volver a poner los datos", "Proteger de la IA", "Riesgos de la IA", "Ajustes"):
+    for v in ("Anonimizar", "Ver documentos", "Mis archivos", "Volver a poner los datos", "Proteger de la IA", "Riesgos de la IA", "Ajustes", "Actualizaciones"):
         menu(v)
         pg.wait_for_timeout(300)
         axe(v)
